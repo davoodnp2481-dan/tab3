@@ -108,6 +108,11 @@ class NeuralVoiceSlot(
         return OfflineTts(assetManager = null, config = cfg).also { tts = it; loadedPack = p.id; stage("ok-loaded") }
     }
 
+    /** Persian text in the form espeak-ng expects: standard letters, no joiners/diacritics. */
+    private fun cleanForPhonemes(t: String): String = t
+        .replace('\u200c', ' ').replace('\u200d', ' ').replace('ي', 'ی').replace('ك', 'ک').replace('ۀ', 'ه')
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "").replace(Regex("\\s+"), " ").trim()
+
     private fun last(s: String) { runCatching { File(models.root, "neural_last.txt").writeText(s) } }
 
     override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) {
@@ -137,10 +142,23 @@ class NeuralVoiceSlot(
                     if (stopped()) return@execute
                     val (r, _) = SpeechNormalizer.prosody(tone, rate, n, question && n == chunks.size - 1)
                     stage("generate: ${c.text.take(60)}")
-                    val audio = t.generate(text = c.text, sid = 0, speed = r.coerceIn(0.6f, 1.6f))
+                    val clean = cleanForPhonemes(c.text)
+                    val audio = t.generate(text = clean, sid = 0, speed = r.coerceIn(0.6f, 1.6f))
                     val s = audio.samples
                     stage("ok-generated")
-                    if (s.isEmpty()) throw IllegalStateException("تولید صدا خروجی خالی داد برای: ${c.text.take(40)}")
+                    if (s.isEmpty()) {
+                        // Find out WHY: try other texts and check the pronunciation data, then report everything.
+                        val probes = listOf("سلام", "hello", "salam", clean.replace(" ", ""))
+                        val res = probes.joinToString("، ") { q ->
+                            stage("generate-probe: $q")
+                            val n = runCatching { t.generate(text = q, sid = 0, speed = 1.0f).samples.size }.getOrElse { -1 }
+                            stage("ok-probe"); "«$q»=$n"
+                        }
+                        val data = File(p.dir, "espeak-ng-data")
+                        val files = data.walkTopDown().count { it.isFile }
+                        val have = listOf("phontab", "phondata", "phonindex", "intonations", "fa_dict", "en_dict").joinToString(" ") { "$it=" + File(data, it).isFile }
+                        throw IllegalStateException("تولید صدا خروجی خالی داد برای «$clean». آزمون‌ها: $res. فایل‌های espeak: $files ($have)")
+                    }
                     maxPeak = maxOf(maxPeak, s.maxOf { kotlin.math.abs(it) })
                     if (stopped()) return@execute
                     val pcm = ShortArray(s.size) { (s[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
