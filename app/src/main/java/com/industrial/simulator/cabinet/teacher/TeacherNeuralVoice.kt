@@ -31,19 +31,38 @@ class NeuralVoiceSlot(
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "teacher-neural-voice").apply { isDaemon = true } }
     @Volatile private var installed = false
     @Volatile private var broken = false
+    @Volatile private var released = false
+    private val bundled: Boolean = runCatching {
+        context.assets.list("teacher/voices").orEmpty().any { context.assets.list("teacher/voices/$it").orEmpty().contains("model.onnx") }
+    }.getOrDefault(false)
     private val gen = java.util.concurrent.atomic.AtomicInteger()
     @Volatile private var track: AudioTrack? = null
     private var tts: OfflineTts? = null
     private var loadedPack: String? = null
 
-    init { worker.execute { runCatching { installBundledPacks() }; installed = true } }
+    private fun stage(s: String) { runCatching { models.neuralStage.writeText(s) } }
+    private fun report(s: String) { runCatching { models.neuralDiag.writeText(s) } }
+
+    init {
+        // Crash guard: a native crash cannot be caught, so every risky step leaves a note first. If the last note of the
+        // previous run is not an "ok..." note, the app died inside the neural engine: switch it off and say where.
+        val last = runCatching { models.neuralStage.takeIf { it.isFile }?.readText() }.getOrNull()
+        if (last != null && !last.startsWith("ok")) {
+            report("برنامه در اجرای قبلی هنگام کار صدای عصبی بسته شد (مرحله: $last). صدای عصبی غیرفعال شد و صدای جایگزین استفاده می‌شود.")
+            runCatching { models.neuralOff.writeText("1") }
+            stage("ok-disabled")
+        }
+        if (models.neuralOff.isFile) broken = true
+        worker.execute { runCatching { installBundledPacks() }.onFailure { report("نصب صدا ناموفق: $it") }; installed = true }
+    }
 
     private fun pack(): VoicePack? {
         val all = models.voices()
         return all.firstOrNull { it.id == voiceId() } ?: all.firstOrNull()
     }
 
-    override fun isAvailable() = installed && !broken && pack() != null
+    // while the bundled pack is still being copied, the engine already counts as available: speech jobs queue behind the copy
+    override fun isAvailable() = !broken && !released && if (installed) pack() != null else bundled
 
     private fun installBundledPacks() {
         val am = context.assets
@@ -51,7 +70,7 @@ class NeuralVoiceSlot(
             val src = "teacher/voices/$name"
             if (am.list(src).isNullOrEmpty()) continue            // a plain file such as the README
             val dst = File(models.voicesDir, name)
-            if (File(dst, ".complete").isFile) continue
+            if (File(dst, ".complete").isFile && File(dst, "espeak-ng-data/phontab").isFile) continue
             if (am.list(src).orEmpty().none { it == "model.onnx" }) continue
             dst.deleteRecursively(); dst.mkdirs()
             copyAssetDir(src, dst)
@@ -73,13 +92,16 @@ class NeuralVoiceSlot(
     private fun engine(p: VoicePack): OfflineTts {
         tts?.let { if (loadedPack == p.id) return it }
         tts?.release(); tts = null
+        val data = File(p.dir, "espeak-ng-data")
+        require(File(data, "phontab").isFile && File(data, "phondata").isFile) { "espeak-ng-data ناقص است (phontab/phondata)" }
+        stage("load")
         val vits = OfflineTtsVitsModelConfig(
             model = File(p.dir, "model.onnx").path,
             tokens = File(p.dir, "tokens.txt").path,
             dataDir = File(p.dir, "espeak-ng-data").path,
         )
         val cfg = OfflineTtsConfig(model = OfflineTtsModelConfig(vits = vits, numThreads = 2, debug = false, provider = "cpu"))
-        return OfflineTts(assetManager = null, config = cfg).also { tts = it; loadedPack = p.id }
+        return OfflineTts(assetManager = null, config = cfg).also { tts = it; loadedPack = p.id; stage("ok-loaded") }
     }
 
     override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) {
@@ -107,8 +129,10 @@ class NeuralVoiceSlot(
                 chunks.forEachIndexed { n, c ->
                     if (stopped()) return@execute
                     val (r, _) = SpeechNormalizer.prosody(tone, rate, n, question && n == chunks.size - 1)
+                    stage("generate: ${c.text.take(60)}")
                     val audio = t.generate(text = c.text, sid = 0, speed = r.coerceIn(0.6f, 1.6f))
                     val s = audio.samples
+                    stage("ok-generated")
                     if (stopped()) return@execute
                     writeAll(out, s, stopped); frames += s.size
                     if (n < chunks.size - 1) {
@@ -121,6 +145,8 @@ class NeuralVoiceSlot(
                 if (!stopped()) done(true)
             } catch (e: Throwable) {
                 broken = true
+                report("خطای صدای عصبی: $e")
+                stage("ok-error")
                 if (!stopped()) done(false)
             } finally {
                 runCatching { out?.stop() }; runCatching { out?.release() }
@@ -141,8 +167,10 @@ class NeuralVoiceSlot(
     override fun stop() { gen.incrementAndGet(); runCatching { track?.pause(); track?.flush() } }
 
     override fun release() {
+        if (released) return
+        released = true
         gen.incrementAndGet()
-        worker.execute { runCatching { tts?.release() }; tts = null }
+        runCatching { worker.execute { runCatching { tts?.release() }; tts = null } }
         worker.shutdown()
     }
 }

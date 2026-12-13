@@ -79,7 +79,7 @@ class TeacherController(
     fun start() {
         if (worker != null) return
         worker = scope.launch(Dispatchers.Default) { loop() }
-        ticker = scope.launch(Dispatchers.Default) { while (isActive) { delay(1000); inbox.trySend(In.Tick) } }
+        ticker = scope.launch(Dispatchers.Default) { var n = 0; while (isActive) { delay(1000); inbox.trySend(In.Tick); if (++n % 3 == 0) refreshVoice() } }
         refreshVoice()
         inbox.trySend(In.Start)
     }

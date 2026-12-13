@@ -305,6 +305,12 @@ fun TeacherSettingsDialog(runtime: TeacherRuntime, controller: TeacherController
                         if (it.engineLabel.isNotBlank()) Text("موتور صدا: ${it.engineLabel}", fontSize = 11.sp, color = Color(0xFF455A64))
                         it.voiceNotice?.let { n -> Text(n, fontSize = 11.sp, color = Color(0xFFB26A00)) }
                     }
+                    key(refresh) {
+                        runtime.models.neuralReport()?.let { rep ->
+                            Text(rep, fontSize = 11.sp, color = Color(0xFFD32F2F))
+                            TextButton({ runtime.models.resetNeural(); refresh++ }) { Text("فعال‌سازی دوبارهٔ صدای عصبی") }
+                        }
+                    }
                     Divider()
                     Text("صدا", fontSize = 13.sp)
                     key(refresh) {

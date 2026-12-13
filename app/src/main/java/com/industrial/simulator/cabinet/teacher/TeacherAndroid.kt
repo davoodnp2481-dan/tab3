@@ -111,6 +111,13 @@ class TeacherModelManager(private val context: Context) {
 
     fun delete(f: File) = f.deleteRecursively()
 
+    // neural-voice crash guard files (see NeuralVoiceSlot)
+    val neuralStage get() = File(root, "neural_stage.txt")
+    val neuralDiag get() = File(root, "neural_diag.txt")
+    val neuralOff get() = File(root, "neural_disabled.txt")
+    fun neuralReport(): String? = runCatching { neuralDiag.takeIf { it.isFile }?.readText() }.getOrNull()
+    fun resetNeural() { neuralDiag.delete(); neuralOff.delete(); neuralStage.delete() }
+
     val lowMemory: Boolean get() = (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { it.isLowRamDevice || ActivityManager.MemoryInfo().also { m -> it.getMemoryInfo(m) }.totalMem < 3L * 1024 * 1024 * 1024 }
 }
 
