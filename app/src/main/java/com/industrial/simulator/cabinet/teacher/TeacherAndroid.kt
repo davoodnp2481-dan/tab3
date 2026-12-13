@@ -116,6 +116,7 @@ class TeacherModelManager(private val context: Context) {
     val neuralDiag get() = File(root, "neural_diag.txt")
     val neuralOff get() = File(root, "neural_disabled.txt")
     fun neuralReport(): String? = runCatching { neuralDiag.takeIf { it.isFile }?.readText() }.getOrNull()
+    fun neuralLast(): String? = runCatching { File(root, "neural_last.txt").takeIf { it.isFile }?.readText() }.getOrNull()
     fun resetNeural() { neuralDiag.delete(); neuralOff.delete(); neuralStage.delete() }
 
     val lowMemory: Boolean get() = (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { it.isLowRamDevice || ActivityManager.MemoryInfo().also { m -> it.getMemoryInfo(m) }.totalMem < 3L * 1024 * 1024 * 1024 }

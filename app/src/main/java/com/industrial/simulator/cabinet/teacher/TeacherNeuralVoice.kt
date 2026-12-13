@@ -108,6 +108,8 @@ class NeuralVoiceSlot(
         return OfflineTts(assetManager = null, config = cfg).also { tts = it; loadedPack = p.id; stage("ok-loaded") }
     }
 
+    private fun last(s: String) { runCatching { File(models.root, "neural_last.txt").writeText(s) } }
+
     override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) {
         val p = pack()
         if (!isAvailable() || p == null) { done(false); return }
@@ -120,15 +122,16 @@ class NeuralVoiceSlot(
                 val chunks = SpeechNormalizer.chunks(text)
                 if (chunks.isEmpty()) { done(true); return@execute }
                 val sr = t.sampleRate()
-                val buf = maxOf(AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT), sr * 4 * 4)
+                val buf = maxOf(AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), sr * 2 * 4)
                 out = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                     .setBufferSizeInBytes(buf).setTransferMode(AudioTrack.MODE_STREAM).build()
                 out.setVolume(volume.coerceIn(0f, 1f))
                 track = out
                 out.play()
                 var frames = 0L
+                var maxPeak = 0f
                 val question = text.trimEnd().endsWith("؟")
                 chunks.forEachIndexed { n, c ->
                     if (stopped()) return@execute
@@ -137,15 +140,20 @@ class NeuralVoiceSlot(
                     val audio = t.generate(text = c.text, sid = 0, speed = r.coerceIn(0.6f, 1.6f))
                     val s = audio.samples
                     stage("ok-generated")
+                    if (s.isEmpty()) throw IllegalStateException("تولید صدا خروجی خالی داد برای: ${c.text.take(40)}")
+                    maxPeak = maxOf(maxPeak, s.maxOf { kotlin.math.abs(it) })
                     if (stopped()) return@execute
-                    writeAll(out, s, stopped); frames += s.size
+                    val pcm = ShortArray(s.size) { (s[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+                    writeAll(out, pcm, stopped); frames += pcm.size
                     if (n < chunks.size - 1) {
-                        val gap = FloatArray((sr * c.pauseMs / 1000).toInt())
+                        val gap = ShortArray((sr * c.pauseMs / 1000).toInt())
                         writeAll(out, gap, stopped); frames += gap.size
                     }
                 }
-                // wait until the tail has really been played
-                while (!stopped() && out.playbackHeadPosition < frames) Thread.sleep(25)
+                last("آخرین پخش: ${chunks.size} جمله، نرخ $sr، مدت ${"%.1f".format(frames.toFloat() / sr)} ثانیه، بلندترین دامنه ${"%.2f".format(maxPeak)}، بلندی ${"%.1f".format(volume)}")
+                // wait until the tail has really been played (bounded, never hangs)
+                val limit = System.currentTimeMillis() + frames * 1000 / sr + 2500
+                while (!stopped() && out.playbackHeadPosition < frames && System.currentTimeMillis() < limit) Thread.sleep(25)
                 if (!stopped()) done(true)
             } catch (e: Throwable) {
                 broken = true
@@ -159,11 +167,12 @@ class NeuralVoiceSlot(
         }
     }
 
-    private fun writeAll(t: AudioTrack, data: FloatArray, stopped: () -> Boolean) {
+    private fun writeAll(t: AudioTrack, data: ShortArray, stopped: () -> Boolean) {
         var off = 0
         while (off < data.size && !stopped()) {
             val n = t.write(data, off, minOf(data.size - off, 8192), AudioTrack.WRITE_BLOCKING)
-            if (n <= 0) break
+            if (n < 0) throw IllegalStateException("نوشتن در AudioTrack ناموفق بود (کد $n)")
+            if (n == 0) break
             off += n
         }
     }

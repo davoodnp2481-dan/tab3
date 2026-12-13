@@ -306,6 +306,8 @@ fun TeacherSettingsDialog(runtime: TeacherRuntime, controller: TeacherController
                         it.voiceNotice?.let { n -> Text(n, fontSize = 11.sp, color = Color(0xFFB26A00)) }
                     }
                     key(refresh) {
+                        TextButton({ controller?.say("سلام. این یک آزمایش صدای استاد است. اگر صدایم را می‌شنوی، همه‌چیز درست است."); refresh++ }, enabled = controller != null) { Text("آزمایش صدای استاد") }
+                        runtime.models.neuralLast()?.let { Text(it, fontSize = 11.sp, color = Color(0xFF455A64)) }
                         runtime.models.neuralReport()?.let { rep ->
                             Text(rep, fontSize = 11.sp, color = Color(0xFFD32F2F))
                             TextButton({ runtime.models.resetNeural(); refresh++ }) { Text("فعال‌سازی دوبارهٔ صدای عصبی") }
