@@ -4,10 +4,13 @@
 # The package (csukuangfj/vits-piper-fa_IR-amir-medium) includes espeak-ng-data (GPL-3, text->phoneme rules): fine for personal / non-commercial use.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-V=2.0.3
+V=1.12.21   # matches the pre-converted Persian voice package (2.0.x did not build the espeak frontend for it)
 mkdir -p app/libs
-[ -f app/libs/sherpa-onnx-$V.aar ] || curl -fL --retry 3 -o app/libs/sherpa-onnx-$V.aar \
-  https://github.com/k2-fsa/sherpa-onnx/releases/download/v$V/sherpa-onnx-$V.aar
+rm -f app/libs/*.aar
+curl -fL --retry 3 -o app/libs/sherpa-onnx-$V.aar \
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/v$V/sherpa-onnx-$V.aar \
+ || curl -fL --retry 3 -o app/libs/sherpa-onnx-$V.aar \
+  https://huggingface.co/csukuangfj/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-$V.aar
 D=app/src/main/assets/teacher/voices/fa_amir
 if [ ! -f $D/model.onnx ]; then
   rm -rf $D; mkdir -p $D
