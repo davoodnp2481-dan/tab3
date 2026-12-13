@@ -113,6 +113,14 @@ class NeuralVoiceSlot(
         .replace('\u200c', ' ').replace('\u200d', ' ').replace('ي', 'ی').replace('ك', 'ک').replace('ۀ', 'ه')
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "").replace(Regex("\\s+"), " ").trim()
 
+    /** The app may read its own log: the native library writes the reason for an empty result there. */
+    private fun nativeLog(): String = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "600", "-v", "brief"))
+        val lines = proc.inputStream.bufferedReader().readLines()
+        val hit = lines.filter { l -> listOf("sherpa", "espeak", "piper", "phonem", "token", "onnx").any { l.contains(it, ignoreCase = true) } }
+        hit.takeLast(8).joinToString(" | ") { it.take(160) }.ifBlank { "(چیزی ثبت نشده)" }
+    }.getOrElse { "(خواندن لاگ ممکن نشد: $it)" }
+
     private fun last(s: String) { runCatching { File(models.root, "neural_last.txt").writeText(s) } }
 
     override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) {
@@ -157,7 +165,7 @@ class NeuralVoiceSlot(
                         val data = File(p.dir, "espeak-ng-data")
                         val files = data.walkTopDown().count { it.isFile }
                         val have = listOf("phontab", "phondata", "phonindex", "intonations", "fa_dict", "en_dict").joinToString(" ") { "$it=" + File(data, it).isFile }
-                        throw IllegalStateException("تولید صدا خروجی خالی داد برای «$clean». آزمون‌ها: $res. فایل‌های espeak: $files ($have)")
+                        throw IllegalStateException("تولید صدا خروجی خالی داد. آزمون‌ها: $res. espeak: $files فایل ($have). لاگ بومی: ${nativeLog()}")
                     }
                     maxPeak = maxOf(maxPeak, s.maxOf { kotlin.math.abs(it) })
                     if (stopped()) return@execute
