@@ -137,3 +137,11 @@ class TeacherPronunciationTest {
         org.junit.Assert.assertEquals("متن ناشناخته دست‌نخورده می‌ماند", "سلام دنیا", TeacherPronunciation.apply("سلام دنیا"))
     }
 }
+
+class TeacherRespellTest {
+    @org.junit.Test fun respellsWholeWordsOnly() {
+        TeacherPronunciation.loadRespellings(listOf("# c", "کنتاکتور=کانتاکتور"))
+        org.junit.Assert.assertEquals("کانتاکتور و کنتاکتورها", TeacherPronunciation.respell("کنتاکتور و کنتاکتورها"))
+        TeacherPronunciation.loadRespellings(emptyList())
+    }
+}

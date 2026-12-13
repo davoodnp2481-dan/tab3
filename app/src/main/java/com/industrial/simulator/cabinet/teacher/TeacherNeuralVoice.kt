@@ -58,6 +58,12 @@ class NeuralVoiceSlot(
             stage("ok-disabled")
         }
         if (models.neuralOff.isFile) broken = true
+        runCatching {
+            val lines = ArrayList<String>()
+            runCatching { context.assets.open("teacher/pronunciation_fa.txt").bufferedReader().use { lines += it.readLines() } }
+            runCatching { File(models.root, "pronunciation_fa.txt").takeIf { it.isFile }?.let { lines += it.readLines() } }
+            TeacherPronunciation.loadRespellings(lines)
+        }
         worker.execute { runCatching { installBundledPacks() }.onFailure { report("نصب صدا ناموفق: $it") }; installed = true }
     }
 
@@ -124,11 +130,11 @@ class NeuralVoiceSlot(
 
     /** Sentences to speak: pronunciation helper, a length cap so a long text does not take minutes, long sentences split at commas. */
     private fun prepare(text: String): List<SpeechNormalizer.Chunk> {
-        val src = if (diacritics()) TeacherPronunciation.apply(text) else text
+        val src = TeacherPronunciation.respell(if (diacritics()) TeacherPronunciation.apply(text) else text)
         val out = ArrayList<SpeechNormalizer.Chunk>()
         var total = 0
         for (c in SpeechNormalizer.chunks(src)) {
-            if (total > 420) break
+            if (total > 1500) break
             val pieces = if (c.text.length > 110) c.text.split('،', ',').map { it.trim() }.filter { it.isNotEmpty() } else listOf(c.text)
             pieces.forEachIndexed { i, p -> out += SpeechNormalizer.Chunk(p, if (i == pieces.lastIndex) c.pauseMs else 140L); total += p.length }
         }

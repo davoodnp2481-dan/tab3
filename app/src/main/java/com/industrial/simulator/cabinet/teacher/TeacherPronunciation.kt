@@ -60,6 +60,20 @@ object TeacherPronunciation {
         return parts.joinToString("")
     }
 
+    @Volatile private var respellings: Map<String, String> = emptyMap()
+
+    /** Lines "word=how it should be written for the voice"; '#' starts a comment. Always applied (no switch). */
+    fun loadRespellings(lines: List<String>) {
+        respellings = lines.map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && it.contains('=') }
+            .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
+    }
+
+    fun respell(text: String): String {
+        val map = respellings
+        if (map.isEmpty()) return text
+        return wordRx.replace(text) { m -> if (isWord(m.value)) map[m.value] ?: m.value else m.value }
+    }
+
     /** For tests / info. */
     fun knownWords(): Int = voweled.size
 }
