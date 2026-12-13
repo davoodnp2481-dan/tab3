@@ -27,7 +27,7 @@ class TeacherRules(private val intervention: () -> Intervention = { Intervention
     val dedupeMs = 120_000L
 
     /** A queued utterance older than this is dropped instead of being said late. */
-    val queueTtlMs = 15_000L
+    val queueTtlMs = 40_000L
     val maxQueue = 2
 
     val praiseGapMs get() = when (intervention()) { Intervention.LOW -> 240_000L; Intervention.MEDIUM -> 90_000L; Intervention.HIGH -> 45_000L }

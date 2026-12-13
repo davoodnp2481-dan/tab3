@@ -170,7 +170,7 @@ class TeacherRuntime private constructor(private val context: Context) {
 
     fun newController(scope: CoroutineScope, greet: Boolean): TeacherController {
         val tts = AndroidTtsEngine(context)
-        val voice = TeacherVoice(listOf(NeuralVoiceSlot(context, models) { settings.value.voiceId }, tts))
+        val voice = TeacherVoice(listOf(NeuralVoiceSlot(context, models, { settings.value.voiceId }, { settings.value.diacritics }), tts))
         if (models.lowMemory && settings.value.mode == EngineMode.SMART && !llm.isReady) settings.update { it.copy(mode = EngineMode.LIGHT) }
         return TeacherController(scope, settings, memory, knowledge, personality, voice, llm, greetOnStart = greet,
             profileFor = { id -> com.industrial.simulator.cabinet.Lesson.values().firstOrNull { it.name == id }?.let(LessonProfiles::of) })

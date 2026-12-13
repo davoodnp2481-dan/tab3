@@ -24,6 +24,7 @@ class NeuralVoiceSlot(
     private val context: Context,
     private val models: TeacherModelManager,
     private val voiceId: () -> String,
+    private val diacritics: () -> Boolean = { false },
 ) : VoiceEngine {
     override val id = "neural"
     override val label = "صدای عصبی فارسی (آفلاین)"
@@ -104,7 +105,7 @@ class NeuralVoiceSlot(
             tokens = File(p.dir, "tokens.txt").path,
             dataDir = File(p.dir, "espeak-ng-data").path,
         )
-        val cfg = OfflineTtsConfig(model = OfflineTtsModelConfig(vits = vits, numThreads = 2, debug = false, provider = "cpu"))
+        val cfg = OfflineTtsConfig(model = OfflineTtsModelConfig(vits = vits, numThreads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4), debug = false, provider = "cpu"))
         return OfflineTts(assetManager = null, config = cfg).also { tts = it; loadedPack = p.id; stage("ok-loaded") }
     }
 
@@ -121,6 +122,19 @@ class NeuralVoiceSlot(
         hit.takeLast(8).joinToString(" | ") { it.take(160) }.ifBlank { "(چیزی ثبت نشده)" }
     }.getOrElse { "(خواندن لاگ ممکن نشد: $it)" }
 
+    /** Sentences to speak: pronunciation helper, a length cap so a long text does not take minutes, long sentences split at commas. */
+    private fun prepare(text: String): List<SpeechNormalizer.Chunk> {
+        val src = if (diacritics()) TeacherPronunciation.apply(text) else text
+        val out = ArrayList<SpeechNormalizer.Chunk>()
+        var total = 0
+        for (c in SpeechNormalizer.chunks(src)) {
+            if (total > 420) break
+            val pieces = if (c.text.length > 110) c.text.split('،', ',').map { it.trim() }.filter { it.isNotEmpty() } else listOf(c.text)
+            pieces.forEachIndexed { i, p -> out += SpeechNormalizer.Chunk(p, if (i == pieces.lastIndex) c.pauseMs else 140L); total += p.length }
+        }
+        return out
+    }
+
     private fun last(s: String) { runCatching { File(models.root, "neural_last.txt").writeText(s) } }
 
     override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) {
@@ -132,10 +146,10 @@ class NeuralVoiceSlot(
             var out: AudioTrack? = null
             try {
                 val t = engine(p)
-                val chunks = SpeechNormalizer.chunks(text)
+                val chunks = prepare(text)
                 if (chunks.isEmpty()) { done(true); return@execute }
                 val sr = t.sampleRate()
-                val buf = maxOf(AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), sr * 2 * 4)
+                val buf = maxOf(AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT), sr * 2 * 8)
                 out = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                     .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sr).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -145,6 +159,7 @@ class NeuralVoiceSlot(
                 out.play()
                 var frames = 0L
                 var maxPeak = 0f
+                var skipped = 0
                 val question = text.trimEnd().endsWith("؟")
                 chunks.forEachIndexed { n, c ->
                     if (stopped()) return@execute
@@ -155,6 +170,9 @@ class NeuralVoiceSlot(
                     val s = audio.samples
                     stage("ok-generated")
                     if (s.isEmpty()) {
+                        // one unspeakable sentence (digits only, a symbol...) must not silence the teacher: skip it
+                        skipped++
+                        if (skipped < chunks.size || frames > 0) return@forEachIndexed
                         // Find out WHY: try other texts and check the pronunciation data, then report everything.
                         val probes = listOf("سلام", "hello", "salam", clean.replace(" ", ""))
                         val res = probes.joinToString("، ") { q ->

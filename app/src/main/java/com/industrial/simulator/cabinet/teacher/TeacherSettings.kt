@@ -12,12 +12,14 @@ data class TeacherConfig(
     val enabled: Boolean = true,
     val autoSpeech: Boolean = true,
     val muted: Boolean = false,
-    val rate: Float = 0.9f,
+    val rate: Float = 1.0f,
     val volume: Float = 1f,
     val detail: DetailPref = DetailPref.AUTO,
     val intervention: Intervention = Intervention.MEDIUM,
     val voiceId: String = "auto",
     val mode: EngineMode = EngineMode.LIGHT,
+    /** Experimental: write short vowels / ezafe for the teacher's vocabulary before the neural voice speaks. */
+    val diacritics: Boolean = false,
 )
 
 /** Tiny key/value contract so settings work with SharedPreferences on the phone and a map in tests. */
@@ -44,12 +46,13 @@ class TeacherSettings(private val kv: KeyValueStore) {
             enabled = kv.get("t_enabled")?.toBooleanStrictOrNull() ?: d.enabled,
             autoSpeech = kv.get("t_auto")?.toBooleanStrictOrNull() ?: d.autoSpeech,
             muted = kv.get("t_muted")?.toBooleanStrictOrNull() ?: d.muted,
-            rate = (kv.get("t_rate")?.toFloatOrNull() ?: d.rate).coerceIn(0.5f, 1.6f),
+            rate = (kv.get("t_rate2")?.toFloatOrNull() ?: d.rate).coerceIn(0.5f, 1.6f),
             volume = (kv.get("t_volume")?.toFloatOrNull() ?: d.volume).coerceIn(0f, 1f),
             detail = e("detail", DetailPref.values(), d.detail),
             intervention = e("intervention", Intervention.values(), d.intervention),
             voiceId = kv.get("t_voice") ?: d.voiceId,
             mode = e("mode", EngineMode.values(), d.mode),
+            diacritics = kv.get("t_diac")?.toBooleanStrictOrNull() ?: d.diacritics,
         )
     }
 
@@ -57,7 +60,7 @@ class TeacherSettings(private val kv: KeyValueStore) {
         val n = f(state.value)
         state.value = n
         kv.put("t_enabled", n.enabled.toString()); kv.put("t_auto", n.autoSpeech.toString()); kv.put("t_muted", n.muted.toString())
-        kv.put("t_rate", n.rate.toString()); kv.put("t_volume", n.volume.toString()); kv.put("t_detail", n.detail.name)
+        kv.put("t_rate2", n.rate.toString()); kv.put("t_diac", n.diacritics.toString()); kv.put("t_volume", n.volume.toString()); kv.put("t_detail", n.detail.name)
         kv.put("t_intervention", n.intervention.name); kv.put("t_voice", n.voiceId); kv.put("t_mode", n.mode.name)
     }
 }

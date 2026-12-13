@@ -277,6 +277,7 @@ fun TeacherSettingsDialog(runtime: TeacherRuntime, controller: TeacherController
                     sw("فعال‌سازی استاد", cfg.enabled) { b -> upd { it.copy(enabled = b) } }
                     sw("گفتار خودکار", cfg.autoSpeech) { b -> upd { it.copy(autoSpeech = b) } }
                     sw("حالت سکوت", cfg.muted) { b -> upd { it.copy(muted = b) } }
+                    sw("اعراب‌گذاری تلفظ (آزمایشی)", cfg.diacritics) { b -> upd { it.copy(diacritics = b) } }
                     Text("سرعت صدا: ${"%.2f".format(cfg.rate)}", fontSize = 13.sp)
                     Slider(cfg.rate, { v -> upd { it.copy(rate = v) } }, valueRange = 0.5f..1.6f)
                     Text("بلندی صدا: ${(cfg.volume * 100).toInt()}٪", fontSize = 13.sp)

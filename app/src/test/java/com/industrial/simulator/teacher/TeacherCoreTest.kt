@@ -128,3 +128,12 @@ class DiagnosticTest {
 }
 
 fun Cabinet.toTeacherSnapshotPlain(lesson: Lesson? = null) = toTeacherSnapshot(lesson, null, false, emptySet())
+
+class TeacherPronunciationTest {
+    @org.junit.Test fun addsVowelsAndEzafe() {
+        val r = TeacherPronunciation.apply("مدار فرمان را بررسی کن.")
+        org.junit.Assert.assertTrue(r.contains("مَدارِ فَرمان"))
+        org.junit.Assert.assertFalse("no ezafe before a particle", r.contains("فَرمانِ"))
+        org.junit.Assert.assertEquals("متن ناشناخته دست‌نخورده می‌ماند", "سلام دنیا", TeacherPronunciation.apply("سلام دنیا"))
+    }
+}

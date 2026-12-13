@@ -103,7 +103,7 @@ object SpeechNormalizer {
         val out = ArrayList<Chunk>()
         val parts = Regex("[^.!؟?؛\\n]+[.!؟?؛]?").findAll(text).map { it.value.trim() }.filter { it.isNotEmpty() }.toList()
         parts.forEach { p ->
-            val pause = when (p.last()) { '.' -> 450L; '؟', '?' -> 520L; '!' -> 400L; '؛' -> 280L; else -> 350L }
+            val pause = when (p.last()) { '.' -> 300L; '؟', '?' -> 340L; '!' -> 280L; '؛' -> 200L; else -> 240L }
             out += Chunk(p.trimEnd('.', '!', '؟', '?', '؛').ifEmpty { p }, pause)
         }
         return out
@@ -111,8 +111,8 @@ object SpeechNormalizer {
 
     /** Pitch and rate for a chunk: tone sets the base, a small deterministic variation avoids a flat robot voice. */
     fun prosody(tone: Tone, baseRate: Float, index: Int, question: Boolean): Pair<Float, Float> {
-        val (r, p) = when (tone) { Tone.ALERT -> 1.08f to 1.08f; Tone.CALM -> 0.92f to 0.98f; Tone.ENCOURAGING -> 1.0f to 1.1f; Tone.FRIENDLY -> 0.97f to 1.03f }
-        val wobble = listOf(0f, 0.02f, -0.015f, 0.01f)[index % 4]
+        val (r, p) = when (tone) { Tone.ALERT -> 1.06f to 1.08f; Tone.CALM -> 0.98f to 0.98f; Tone.ENCOURAGING -> 1.03f to 1.1f; Tone.FRIENDLY -> 1.0f to 1.03f }
+        val wobble = 0f   // constant speed inside one message: changing it per sentence sounded unnatural
         return (baseRate * r).coerceIn(0.5f, 2f) to (p + wobble + if (question) 0.06f else 0f).coerceIn(0.6f, 1.5f)
     }
 }
