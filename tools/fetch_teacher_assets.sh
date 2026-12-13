@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the offline neural voice runtime and the Persian voice into the project (used by GitHub Actions).
 # Voice: Piper fa_IR-amir-medium (dataset CC0, repo MIT). Runtime: sherpa-onnx (Apache-2.0).
-# espeak-ng-data (GPL-3, text->phoneme rules) is taken from a sherpa-onnx Piper package; fine for personal / non-commercial use.
+# The package (csukuangfj/vits-piper-fa_IR-amir-medium) includes espeak-ng-data (GPL-3, text->phoneme rules): fine for personal / non-commercial use.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 V=2.0.3
@@ -9,17 +9,17 @@ mkdir -p app/libs
 [ -f app/libs/sherpa-onnx-$V.aar ] || curl -fL --retry 3 -o app/libs/sherpa-onnx-$V.aar \
   https://github.com/k2-fsa/sherpa-onnx/releases/download/v$V/sherpa-onnx-$V.aar
 D=app/src/main/assets/teacher/voices/fa_amir
-if [ ! -f $D/tokens.txt ]; then
-  mkdir -p $D
-  B=https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/amir/medium
-  curl -fL --retry 3 -o $D/model.onnx $B/fa_IR-amir-medium.onnx
-  curl -fL --retry 3 -o $D/model.onnx.json $B/fa_IR-amir-medium.onnx.json
-  curl -fL --retry 3 -o $D/MODEL_CARD $B/MODEL_CARD || echo "Piper fa_IR amir medium - dataset CC0 - repo MIT" > $D/MODEL_CARD
-  T=$(mktemp -d)
-  curl -fL --retry 3 -o $T/p.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-amy-low.tar.bz2
-  tar xjf $T/p.tar.bz2 -C $T
-  cp -r $T/vits-piper-en_US-amy-low/espeak-ng-data $D/
-  pip install --quiet onnx
-  python3 tools/piper_to_sherpa.py $D
+if [ ! -f $D/model.onnx ]; then
+  rm -rf $D; mkdir -p $D
+  # Ready-made sherpa-onnx package of the Piper voice (model with metadata, tokens.txt and the matching espeak-ng-data)
+  pip install --quiet huggingface_hub
+  python3 - "$D" <<'PY'
+import sys
+from huggingface_hub import snapshot_download
+snapshot_download(repo_id="csukuangfj/vits-piper-fa_IR-amir-medium", local_dir=sys.argv[1])
+PY
+  mv $D/fa_IR-amir-medium.onnx $D/model.onnx
+  rm -rf $D/.git $D/.cache $D/.gitattributes $D/vits-piper.py $D/vits-piper.sh $D/fa_IR-amir-medium.onnx.json
+  test -f $D/tokens.txt && test -f $D/espeak-ng-data/phontab && test -f $D/espeak-ng-data/phondata
 fi
-ls -la $D
+ls -la $D | head -20

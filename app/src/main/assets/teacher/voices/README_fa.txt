@@ -1,6 +1,6 @@
 پوشهٔ صداهای عصبی فارسی
 =======================
-صدای پیش‌فرض: Piper فارسی «amir» (fa_IR-amir-medium) — دادهٔ آموزشی CC0، مخزن مدل MIT.
+صدای پیش‌فرض: Piper فارسی «amir» (fa_IR-amir-medium، بستهٔ آمادهٔ sherpa-onnx) — دادهٔ آموزشی CC0، مخزن مدل MIT.
 این صدا هنگام بیلد در GitHub Actions توسط tools/fetch_teacher_assets.sh دانلود و داخل APK قرار می‌گیرد (در مخزن git نیست).
 اجرای آن با sherpa-onnx (Apache-2.0) کاملاً آفلاین است و به موتور TTS گوشی نیاز ندارد.
 قواعد تلفظ espeak-ng-data (GPL-3) برای استفادهٔ شخصی / غیرتجاری همراه آن است.

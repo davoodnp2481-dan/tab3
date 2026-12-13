@@ -40,16 +40,20 @@ class NeuralVoiceSlot(
     private var tts: OfflineTts? = null
     private var loadedPack: String? = null
 
+    /** Changes with every installed APK: old crash notes and old copied voice files are dropped after an update. */
+    private val build: String = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString() }.getOrDefault("0")
+
     private fun stage(s: String) { runCatching { models.neuralStage.writeText(s) } }
     private fun report(s: String) { runCatching { models.neuralDiag.writeText(s) } }
 
     init {
         // Crash guard: a native crash cannot be caught, so every risky step leaves a note first. If the last note of the
         // previous run is not an "ok..." note, the app died inside the neural engine: switch it off and say where.
+        if (runCatching { models.neuralOff.takeIf { it.isFile }?.readText() }.getOrNull().let { it != null && it != build }) models.resetNeural()
         val last = runCatching { models.neuralStage.takeIf { it.isFile }?.readText() }.getOrNull()
         if (last != null && !last.startsWith("ok")) {
             report("برنامه در اجرای قبلی هنگام کار صدای عصبی بسته شد (مرحله: $last). صدای عصبی غیرفعال شد و صدای جایگزین استفاده می‌شود.")
-            runCatching { models.neuralOff.writeText("1") }
+            runCatching { models.neuralOff.writeText(build) }
             stage("ok-disabled")
         }
         if (models.neuralOff.isFile) broken = true
@@ -70,11 +74,11 @@ class NeuralVoiceSlot(
             val src = "teacher/voices/$name"
             if (am.list(src).isNullOrEmpty()) continue            // a plain file such as the README
             val dst = File(models.voicesDir, name)
-            if (File(dst, ".complete").isFile && File(dst, "espeak-ng-data/phontab").isFile) continue
+            if (runCatching { File(dst, ".complete").readText() }.getOrNull() == build && File(dst, "espeak-ng-data/phontab").isFile) continue
             if (am.list(src).orEmpty().none { it == "model.onnx" }) continue
             dst.deleteRecursively(); dst.mkdirs()
             copyAssetDir(src, dst)
-            File(dst, ".complete").writeText("ok")
+            File(dst, ".complete").writeText(build)
         }
     }
 
