@@ -161,8 +161,12 @@ class TeacherBrain(
         return if (confidence < 0.6f && m == TeachMode.SOLVE) TeachMode.TEACH else m
     }
 
-    private fun mistake(e: TeacherEvent, d: Diagnosis?, lv: Level): TeacherResponse {
-        if (d == null) return TeacherResponse.silent("no_evidence", e.eventType)
+    /** The explaining level for one topic: each topic has its own level (unless the student fixed a level in the settings). */
+    private fun levelFor(topic: String, lv: Level) = if (config().detail == DetailPref.AUTO) memory.topicLevel(topic, lv) else lv
+
+    private fun mistake(e: TeacherEvent, d0: Diagnosis?, lv0: Level): TeacherResponse {
+        if (d0 == null) return TeacherResponse.silent("no_evidence", e.eventType)
+        val d: Diagnosis = d0; val lv = levelFor(d.topic, lv0)
         val n = (mistakeCount[d.id] ?: 0) + 1; mistakeCount[d.id] = n
         memory.recordMistake(d.topic)
         lastDiag = d; lastTopic = d.topic
@@ -174,7 +178,8 @@ class TeacherBrain(
             eventType = e.eventType, highlights = d.highlights, diagnosis = d, topic = d.topic, mode = mode, key = "m:${d.id}"))
     }
 
-    private fun explain(e: TeacherEvent, d: Diagnosis, lv: Level, p: Priority): TeacherResponse {
+    private fun explain(e: TeacherEvent, d: Diagnosis, lv0: Level, p: Priority): TeacherResponse {
+        val lv = levelFor(d.topic, lv0)
         lastDiag = d; lastTopic = d.topic
         return gate(TeacherResponse(true, Reaction.EXPLANATION, dialogue.forDiagnosis(d, TeachMode.TEACH, lv), lv, Tone.CALM, p, eventType = e.eventType,
             highlights = d.highlights, diagnosis = d, topic = d.topic, mode = TeachMode.TEACH, key = "e:${d.id}"))
@@ -236,7 +241,7 @@ class TeacherBrain(
                 val id = top?.id ?: "none"
                 if (hintFor != id) { hintFor = id; hintLevel = 0 }
                 hintLevel = minOf(3, hintLevel + 1)
-                memory.recordHint(top?.topic)
+                memory.recordHint(top?.topic); memory.recordHintKind(top?.topic, TeachMode.values()[hintLevel - 1].name)
                 lesson?.let { memory.addLessonHint(it.id) }
                 val ext = if (snap?.troubleshooting == true) external?.invoke(hintLevel) else null
                 when {

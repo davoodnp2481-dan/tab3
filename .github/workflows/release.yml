@@ -20,9 +20,6 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Fetch offline voice runtime and Persian voice
-        run: bash tools/fetch_teacher_assets.sh
-
       - name: Decode signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}

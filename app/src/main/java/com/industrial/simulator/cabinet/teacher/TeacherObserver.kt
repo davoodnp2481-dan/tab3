@@ -173,6 +173,30 @@ class TeacherObserver(private val clock: () -> Long = System::currentTimeMillis,
             d = TeacherDiagnostic.protection(c.copy(sim = b.copy(burnt = setOf(x), latched = emptySet()))).first())
     }
 
+    private var lastSelected: Int? = null
+    private var lastTerminal: Pair<Int, String>? = null
+
+    /** The student selected a part (or cleared the selection). Repeated reports of the same selection (recomposition) are ignored. */
+    fun onSelect(partId: Int?): TeacherEvent? {
+        if (partId == lastSelected) return null
+        val before = lastSelected; lastSelected = partId
+        val p = prev?.part(partId) ?: return null
+        lastActivity = clock()
+        return ev(EventType.PART_SELECTED, lastActivity, p, prevS = prev?.part(before)?.kind, cur = p.kind,
+            meta = mapOf("title" to p.title, "topic" to KnowledgeBase.topicOfPart(p.kind)))
+    }
+
+    /** The student picked the first terminal of a wire (null = cancelled). */
+    fun onTerminal(partId: Int?, terminal: String?): TeacherEvent? {
+        val now = if (partId != null && terminal != null) partId to terminal else null
+        if (now == lastTerminal) return null
+        lastTerminal = now
+        if (now == null) return null
+        val p = prev?.part(partId) ?: return null
+        lastActivity = clock()
+        return ev(EventType.TERMINAL_SELECTED, lastActivity, p, term = terminal, meta = mapOf("title" to p.title))
+    }
+
     fun onProbe(partId: Int?, terminal: String?, hot: Boolean): TeacherEvent {
         lastActivity = clock()
         return TeacherEvent(EventType.PROBE_USED, lastActivity, partId, prev?.part(partId)?.kind, terminal, currentState = if (hot) "hot" else "dead")

@@ -129,19 +129,34 @@ class DiagnosticTest {
 
 fun Cabinet.toTeacherSnapshotPlain(lesson: Lesson? = null) = toTeacherSnapshot(lesson, null, false, emptySet())
 
-class TeacherPronunciationTest {
-    @org.junit.Test fun addsVowelsAndEzafe() {
-        val r = TeacherPronunciation.apply("مدار فرمان را بررسی کن.")
-        org.junit.Assert.assertTrue(r.contains("مَدارِ فَرمان"))
-        org.junit.Assert.assertFalse("no ezafe before a particle", r.contains("فَرمانِ"))
-        org.junit.Assert.assertEquals("متن ناشناخته دست‌نخورده می‌ماند", "سلام دنیا", TeacherPronunciation.apply("سلام دنیا"))
-    }
-}
 
-class TeacherRespellTest {
-    @org.junit.Test fun respellsWholeWordsOnly() {
-        TeacherPronunciation.loadRespellings(listOf("# c", "کنتاکتور=کانتاکتور"))
-        org.junit.Assert.assertEquals("کانتاکتور و کنتاکتورها", TeacherPronunciation.respell("کنتاکتور و کنتاکتورها"))
-        TeacherPronunciation.loadRespellings(emptyList())
+class TeacherTopicMemoryTest {
+    private fun mem(t: LongArray) = TeacherMemory(InMemoryTeacherStore()) { t[0] }
+
+    @org.junit.Test fun timeToFixAndIndependence() {
+        val t = longArrayOf(1_000L); val m = mem(t)
+        m.recordMistake("nono")
+        t[0] += 20_000L
+        m.recordSuccess("nono")                         // fixed without any hint
+        val x = m.ext("nono")
+        org.junit.Assert.assertEquals(1, x.fixes); org.junit.Assert.assertEquals(20, x.avgFixSec)
+        org.junit.Assert.assertEquals(1, x.independent); org.junit.Assert.assertEquals(0, x.dependent)
+        m.recordMistake("nono"); m.recordHint("nono"); m.recordHintKind("nono", "HINT"); t[0] += 5_000L; m.recordSuccess("nono")
+        org.junit.Assert.assertEquals(1, m.ext("nono").dependent); org.junit.Assert.assertEquals("HINT", m.ext("nono").lastHint)
+    }
+
+    @org.junit.Test fun eachTopicHasItsOwnLevel() {
+        val t = longArrayOf(1L); val m = mem(t)
+        repeat(3) { m.recordMistake("weak"); t[0]++ }
+        repeat(4) { m.recordMistake("strong"); t[0]++; m.recordSuccess("strong"); t[0]++ }
+        org.junit.Assert.assertEquals(Level.BASIC, m.topicLevel("weak", Level.ADVANCED))
+        org.junit.Assert.assertEquals(Level.ADVANCED, m.topicLevel("strong", Level.MID))
+        org.junit.Assert.assertEquals(Level.MID, m.topicLevel("never_seen", Level.MID))
+    }
+
+    @org.junit.Test fun promptFactsUseOnlyRealData() {
+        val t = longArrayOf(1L); val m = mem(t)
+        val facts = TeacherPrompt.facts(null, listOf("PART_SELECTED"), m, null, null)
+        org.junit.Assert.assertEquals("", facts)
     }
 }

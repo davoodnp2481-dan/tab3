@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 enum class AvatarState(val fa: String) {
-    LISTENING("در حال مشاهدهٔ محیط"), ANALYZING("در حال تحلیل"), EXPLAINING("در حال توضیح"),
+    LISTENING("در حال انتظار و مشاهده"), ANALYZING("در حال تحلیل"), EXPLAINING("در حال توضیح"),
     WARNING("هشدار"), ENCOURAGING("تشویق"), MUTED("سکوت"),
 }
 
@@ -45,6 +45,8 @@ class TeacherController(
     private sealed class In {
         data class Snap(val s: CircuitSnapshot) : In()
         data class Probe(val id: Int?, val t: String?, val hot: Boolean) : In()
+        data class Select(val id: Int?) : In()
+        data class Terminal(val id: Int?, val t: String?) : In()
         data class Assess(val checks: List<CheckSnap>, val hints: Int, val lesson: String?) : In()
         data class Help(val kind: HelpKind, val selected: Int?, val external: ((Int) -> String?)?, val text: String? = null) : In()
         object Start : In()
@@ -99,6 +101,9 @@ class TeacherController(
         lastSimSignature = sig
         inbox.trySend(In.Snap(s))
     }
+    /** The learner selected a part / picked a first terminal. Only changes are processed, so recomposition cannot flood the teacher. */
+    fun onSelect(id: Int?) { inbox.trySend(In.Select(id)) }
+    fun onTerminal(id: Int?, terminal: String?) { inbox.trySend(In.Terminal(id, terminal)) }
     fun onProbe(id: Int?, terminal: String?, hot: Boolean) { inbox.trySend(In.Probe(id, terminal, hot)) }
     fun onAssessment(checks: List<CheckSnap>, hintsUsed: Int, lesson: String?) { inbox.trySend(In.Assess(checks, hintsUsed, lesson)) }
     fun request(kind: HelpKind, selectedPart: Int? = null, external: ((Int) -> String?)? = null) {
@@ -120,7 +125,10 @@ class TeacherController(
         speech.submit(text, tone, priority, direct = true)
     }
 
-    fun stopSpeaking() { speech.stop(); highlightController.clear() }
+    fun stopSpeaking() {
+        speech.stop(); highlightController.clear(); presentJob?.cancel()
+        uiState.value = uiState.value.copy(speaking = false, avatar = if (settings.value.muted) AvatarState.MUTED else AvatarState.LISTENING)
+    }
     fun lastDiagnosis(): Diagnosis? = uiState.value.diagnoses.firstOrNull()
 
     // ---- worker ------------------------------------------------------------------------------------------------
@@ -151,6 +159,8 @@ class TeacherController(
                 if (later.isNotEmpty()) { pending += later; setAvatar(AvatarState.ANALYZING) }
             }
             is In.Probe -> process(listOf(observer.onProbe(m.id, m.t, m.hot)))
+            is In.Select -> observer.onSelect(m.id)?.let { remember(it) }
+            is In.Terminal -> observer.onTerminal(m.id, m.t)?.let { remember(it) }
             is In.Assess -> process(listOf(observer.onAssessment(m.checks, memory.hintsFor(m.lesson ?: "free"), m.lesson)))
             is In.Help -> help(m)
         }
@@ -168,7 +178,15 @@ class TeacherController(
         process(batch)
     }
 
+    /** The last events, kept for the language model's context (worker thread only). */
+    private val recentEvents = ArrayDeque<String>()
+    private fun remember(e: TeacherEvent) {
+        recentEvents.addLast(listOfNotNull(e.eventType.name, e.metadata["title"] ?: e.componentType, e.terminal, e.currentState).joinToString(" "))
+        while (recentEvents.size > 10) recentEvents.removeFirst()
+    }
+
     private suspend fun process(events: List<TeacherEvent>) {
+        events.forEach { remember(it) }
         val s = snap
         val diags = uiState.value.diagnoses
         val lesson = profileFor(s?.lessonId)
@@ -200,17 +218,34 @@ class TeacherController(
         // optional rewording by the local model; critical messages stay deterministic and instant
         if (cfg.mode == EngineMode.SMART && llm?.isReady == true && r.priority.rank >= Priority.DIRECT.rank && r.reaction != Reaction.GREETING) {
             val level = brain.level()
-            val prompt = TeacherPrompt.build(r, memory.profile(), level, emptyList(), r.topic?.let { knowledge.explain(it, level)?.text })
-            val out = withTimeoutOrNull(8000) { llm.generate(prompt, 160) }
-            TeacherPrompt.guard(out, r.text + " " + (r.topic?.let { knowledge.explain(it, level)?.text } ?: ""))?.let { r = r.copy(text = it) }
+            val kb = r.topic?.let { knowledge.explain(it, level)?.text }
+            val facts = TeacherPrompt.facts(snap, recentEvents.toList(), memory, r.topic, uiState.value.lastText)
+            val prompt = TeacherPrompt.build(r, memory.profile(), r.topic?.let { memory.topicLevel(it, level) } ?: level, recentEvents.toList(), kb, facts)
+            val out = withTimeoutOrNull(12000) { llm.generate(prompt, 160) }
+            TeacherPrompt.guard(out, r.text + " " + (kb ?: "") + " " + facts, snapTokens(snap))?.let { r = r.copy(text = it) }
         }
         show(r)
         setAvatar(when (r.tone) { Tone.ALERT -> AvatarState.WARNING; Tone.ENCOURAGING -> AvatarState.ENCOURAGING; else -> AvatarState.EXPLAINING })
         if (!r.speak) return
+        if (!cfg.voiceOn) {   // text only: shown in the panel, remembered as said; the avatar "talks" for the reading time
+            brain.markSpoken(r)
+            presentJob?.cancel()
+            presentJob = scope.launch {
+                uiState.value = uiState.value.copy(speaking = true)
+                delay((r.text.length * 55L).coerceIn(3000L, 14000L))
+                uiState.value = uiState.value.copy(speaking = false, avatar = if (settings.value.muted) AvatarState.MUTED else AvatarState.LISTENING)
+                highlightController.speechFinished()
+            }
+            return
+        }
         val res = speech.submit(r.text, r.tone, r.priority, r.key.ifEmpty { r.text }, r.direct, force = r.direct)
         if (res == TeacherSpeechManager.Result.SPOKEN || res == TeacherSpeechManager.Result.QUEUED) brain.markSpoken(r)
         refreshVoice()
     }
+
+    private var presentJob: Job? = null
+
+    private fun snapTokens(s: CircuitSnapshot?): Set<String> = s?.parts?.flatMap { it.terminals }?.toSet().orEmpty()
 
     private fun setAvatar(a: AvatarState) { if (!uiState.value.speaking || a == AvatarState.WARNING) uiState.value = uiState.value.copy(avatar = a) }
 

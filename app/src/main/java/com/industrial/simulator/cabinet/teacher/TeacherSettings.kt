@@ -10,7 +10,10 @@ enum class EngineMode(val fa: String) { LIGHT("سبک"), SMART("هوشمند پ�
 
 data class TeacherConfig(
     val enabled: Boolean = true,
+    /** The teacher comments by itself (text appears in the panel). */
     val autoSpeech: Boolean = true,
+    /** Speak the texts aloud with the voice engine. The phone build ships with this off: the teacher is a text teacher. */
+    val voiceOn: Boolean = true,
     val muted: Boolean = false,
     val rate: Float = 1.0f,
     val volume: Float = 1f,
@@ -18,8 +21,6 @@ data class TeacherConfig(
     val intervention: Intervention = Intervention.MEDIUM,
     val voiceId: String = "auto",
     val mode: EngineMode = EngineMode.LIGHT,
-    /** Experimental: write short vowels / ezafe for the teacher's vocabulary before the neural voice speaks. */
-    val diacritics: Boolean = false,
 )
 
 /** Tiny key/value contract so settings work with SharedPreferences on the phone and a map in tests. */
@@ -34,7 +35,7 @@ class MapKeyValueStore : KeyValueStore {
     override fun put(key: String, value: String) { m[key] = value }
 }
 
-class TeacherSettings(private val kv: KeyValueStore) {
+class TeacherSettings(private val kv: KeyValueStore, private val voiceOnDefault: Boolean = true) {
     private val state = MutableStateFlow(load())
     val config: StateFlow<TeacherConfig> get() = state
     val value: TeacherConfig get() = state.value
@@ -45,6 +46,7 @@ class TeacherSettings(private val kv: KeyValueStore) {
         return TeacherConfig(
             enabled = kv.get("t_enabled")?.toBooleanStrictOrNull() ?: d.enabled,
             autoSpeech = kv.get("t_auto")?.toBooleanStrictOrNull() ?: d.autoSpeech,
+            voiceOn = kv.get("t_voiceon")?.toBooleanStrictOrNull() ?: voiceOnDefault,
             muted = kv.get("t_muted")?.toBooleanStrictOrNull() ?: d.muted,
             rate = (kv.get("t_rate2")?.toFloatOrNull() ?: d.rate).coerceIn(0.5f, 1.6f),
             volume = (kv.get("t_volume")?.toFloatOrNull() ?: d.volume).coerceIn(0f, 1f),
@@ -52,15 +54,14 @@ class TeacherSettings(private val kv: KeyValueStore) {
             intervention = e("intervention", Intervention.values(), d.intervention),
             voiceId = kv.get("t_voice") ?: d.voiceId,
             mode = e("mode", EngineMode.values(), d.mode),
-            diacritics = kv.get("t_diac")?.toBooleanStrictOrNull() ?: d.diacritics,
         )
     }
 
     fun update(f: (TeacherConfig) -> TeacherConfig) {
         val n = f(state.value)
         state.value = n
-        kv.put("t_enabled", n.enabled.toString()); kv.put("t_auto", n.autoSpeech.toString()); kv.put("t_muted", n.muted.toString())
-        kv.put("t_rate2", n.rate.toString()); kv.put("t_diac", n.diacritics.toString()); kv.put("t_volume", n.volume.toString()); kv.put("t_detail", n.detail.name)
+        kv.put("t_enabled", n.enabled.toString()); kv.put("t_auto", n.autoSpeech.toString()); kv.put("t_voiceon", n.voiceOn.toString()); kv.put("t_muted", n.muted.toString())
+        kv.put("t_rate2", n.rate.toString()); kv.put("t_volume", n.volume.toString()); kv.put("t_detail", n.detail.name)
         kv.put("t_intervention", n.intervention.name); kv.put("t_voice", n.voiceId); kv.put("t_mode", n.mode.name)
     }
 }

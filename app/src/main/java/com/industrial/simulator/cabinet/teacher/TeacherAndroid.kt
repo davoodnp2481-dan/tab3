@@ -131,20 +131,35 @@ class LlamaCppModel(private val models: TeacherModelManager) : LocalLanguageMode
     private var handle = 0L
     private val lock = Mutex()
     private val libOk: Boolean by lazy { runCatching { System.loadLibrary("madar_llama") }.isSuccess }
+    @Volatile private var loadFailed = false
+    @Volatile private var lastMs = 0L
 
-    override val isReady: Boolean get() = models.models().isNotEmpty() && libOk
+    override val isReady: Boolean get() = models.models().isNotEmpty() && libOk && !loadFailed
     override val statusNote: String get() = when {
         models.models().isEmpty() -> "فایل مدل زبانی (GGUF) نصب نشده؛ حالت سبک فعال است."
-        !libOk -> "مدل نصب شده اما کتابخانهٔ بومی llama.cpp در این نسخه وجود ندارد؛ حالت سبک فعال است."
-        else -> "مدل آماده است: ${models.models().first().name}"
+        !libOk -> "مدل نصب شده، اما این APK بدون کتابخانهٔ llama.cpp ساخته شده (نسخهٔ debug-apk-llm را نصب کنید)؛ حالت سبک فعال است."
+        loadFailed -> "بارگذاری مدل ناموفق بود (فایل خراب یا حافظهٔ کم)؛ حالت سبک فعال است."
+        else -> "مدل آماده است: ${models.models().first().name}" + if (lastMs > 0) " — آخرین پاسخ ${lastMs / 1000.0} ثانیه" else ""
     }
+
+    /** Small models use the ChatML format; the system line fixes the role. */
+    private fun chatml(prompt: String) =
+        "<|im_start|>system\nتو استاد برق صنعتی هستی و فقط فارسی ساده جواب می‌دهی.<|im_end|>\n<|im_start|>user\n$prompt<|im_end|>\n<|im_start|>assistant\n"
 
     override suspend fun generate(prompt: String, maxTokens: Int): String? = withContext(Dispatchers.Default) {
         if (!isReady) return@withContext null
         lock.withLock {
             runCatching {
-                if (handle == 0L) handle = nativeLoad(models.models().first().absolutePath, 4, 2048)
-                if (handle == 0L) null else nativeGenerate(handle, prompt, maxTokens)
+                if (handle == 0L) {
+                    val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 4)
+                    val ctx = if (models.lowMemory) 1024 else 2048
+                    handle = nativeLoad(models.models().first().absolutePath, threads, ctx)
+                    if (handle == 0L) { loadFailed = true; return@runCatching null }
+                }
+                val t0 = System.currentTimeMillis()
+                val out = nativeGenerate(handle, chatml(prompt), maxTokens).trim()
+                lastMs = System.currentTimeMillis() - t0
+                out.ifEmpty { null }
             }.getOrNull()
         }
     }
@@ -158,7 +173,7 @@ class LlamaCppModel(private val models: TeacherModelManager) : LocalLanguageMode
 
 /** One place that wires the teacher together for the app. Heavy parts are built lazily and off the UI thread. */
 class TeacherRuntime private constructor(private val context: Context) {
-    val settings = TeacherSettings(PrefsKeyValue(context))
+    val settings = TeacherSettings(PrefsKeyValue(context), voiceOnDefault = false)  // a text teacher: the voice is opt-in
     val models = TeacherModelManager(context)
     private val store by lazy { SqliteTeacherStore(context) }
     val memory by lazy { TeacherMemory(store) }
@@ -170,7 +185,7 @@ class TeacherRuntime private constructor(private val context: Context) {
 
     fun newController(scope: CoroutineScope, greet: Boolean): TeacherController {
         val tts = AndroidTtsEngine(context)
-        val voice = TeacherVoice(listOf(NeuralVoiceSlot(context, models, { settings.value.voiceId }, { settings.value.diacritics }), tts))
+        val voice = TeacherVoice(listOf(tts))
         if (models.lowMemory && settings.value.mode == EngineMode.SMART && !llm.isReady) settings.update { it.copy(mode = EngineMode.LIGHT) }
         return TeacherController(scope, settings, memory, knowledge, personality, voice, llm, greetOnStart = greet,
             profileFor = { id -> com.industrial.simulator.cabinet.Lesson.values().firstOrNull { it.name == id }?.let(LessonProfiles::of) })

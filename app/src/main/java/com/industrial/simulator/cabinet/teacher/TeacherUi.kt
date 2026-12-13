@@ -92,41 +92,62 @@ private fun avatarColor(s: AvatarState): Color = when (s) {
     AvatarState.MUTED -> Color(0xFF78909C)
 }
 
-/** A simple drawn teacher: face, hard hat, glasses; the mouth moves while speaking and the ring shows the state. */
+/**
+ * The teacher: a fixed character (foreman with a yellow hard hat, glasses and a tie). Expression follows the state;
+ * the mouth moves while the text is being presented. It is an animation matched to the presentation time, not a real lip sync.
+ */
 @Composable
 fun TeacherAvatar(state: AvatarState, speaking: Boolean, size: androidx.compose.ui.unit.Dp = 56.dp) {
     val t = rememberInfiniteTransition(label = "avatar")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "mouth")
-    val ring by t.animateFloat(0.85f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "ring")
+    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(260, easing = LinearEasing), RepeatMode.Reverse), label = "mouth")
+    val ring by t.animateFloat(0.88f, 1f, infiniteRepeatable(tween(1300), RepeatMode.Reverse), label = "ring")
+    val blink by t.animateFloat(0f, 1f, infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart), label = "blink")
+    val dots by t.animateFloat(0f, 3f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart), label = "dots")
     val c = avatarColor(state)
     Canvas(Modifier.size(size)) {
         val r = this.size.minDimension / 2f
-        val ctr = Offset(this.size.width / 2f, this.size.height / 2f)
-        val pulse = if (state == AvatarState.MUTED) 1f else ring
-        drawCircle(c.copy(alpha = 0.25f), r * pulse, ctr)
-        drawCircle(c, r * 0.86f, ctr, style = Stroke(r * 0.09f))
+        val o = Offset(this.size.width / 2f, this.size.height / 2f)
+        val skin = Color(0xFFFFCC9C); val ink = Color(0xFF37474F); val lip = Color(0xFF8D1D1D)
+        drawCircle(c.copy(alpha = 0.22f), r * (if (state == AvatarState.MUTED) 1f else ring), o)
+        drawCircle(c, r * 0.9f, o, style = Stroke(r * 0.08f))
+        // shirt, collar and tie
+        drawArc(Color(0xFF1E88E5), 0f, 180f, true, Offset(o.x - r * 0.62f, o.y + r * 0.50f), Size(r * 1.24f, r * 0.9f))
+        drawRect(Color.White, Offset(o.x - r * 0.18f, o.y + r * 0.56f), Size(r * 0.36f, r * 0.14f))
+        val tie = Path().apply { moveTo(o.x, o.y + r * 0.58f); lineTo(o.x - r * 0.07f, o.y + r * 0.72f); lineTo(o.x, o.y + r * 0.88f); lineTo(o.x + r * 0.07f, o.y + r * 0.72f); close() }
+        drawPath(tie, Color(0xFFC62828))
         // face
-        drawCircle(Color(0xFFFFCC9C), r * 0.68f, ctr)
-        // hard hat
-        drawArc(Color(0xFFFFC107), 180f, 180f, true, Offset(ctr.x - r * 0.74f, ctr.y - r * 0.80f), Size(r * 1.48f, r * 1.2f))
-        drawRect(Color(0xFFFFA000), Offset(ctr.x - r * 0.82f, ctr.y - r * 0.22f), Size(r * 1.64f, r * 0.12f))
-        // eyes (closed look when muted)
-        val ey = ctr.y + r * 0.02f
-        if (state == AvatarState.MUTED) {
-            drawLine(Color(0xFF37474F), Offset(ctr.x - r * 0.40f, ey), Offset(ctr.x - r * 0.16f, ey), r * 0.06f, StrokeCap.Round)
-            drawLine(Color(0xFF37474F), Offset(ctr.x + r * 0.16f, ey), Offset(ctr.x + r * 0.40f, ey), r * 0.06f, StrokeCap.Round)
-        } else {
-            drawCircle(Color(0xFF37474F), r * 0.07f, Offset(ctr.x - r * 0.28f, ey))
-            drawCircle(Color(0xFF37474F), r * 0.07f, Offset(ctr.x + r * 0.28f, ey))
-            drawCircle(Color(0xFF37474F), r * 0.17f, Offset(ctr.x - r * 0.28f, ey), style = Stroke(r * 0.04f))
-            drawCircle(Color(0xFF37474F), r * 0.17f, Offset(ctr.x + r * 0.28f, ey), style = Stroke(r * 0.04f))
+        drawCircle(skin, r * 0.62f, Offset(o.x, o.y + r * 0.02f))
+        // hard hat with a lamp
+        drawArc(Color(0xFFFFC107), 180f, 180f, true, Offset(o.x - r * 0.70f, o.y - r * 0.78f), Size(r * 1.40f, r * 1.12f))
+        drawRect(Color(0xFFFFA000), Offset(o.x - r * 0.78f, o.y - r * 0.24f), Size(r * 1.56f, r * 0.11f))
+        drawCircle(Color(0xFFFFF59D), r * 0.07f, Offset(o.x, o.y - r * 0.50f))
+        // eyebrows: raised when encouraging, angled when warning, flat otherwise
+        val by = o.y - r * 0.12f
+        val tilt = when (state) { AvatarState.WARNING -> r * 0.07f; AvatarState.ENCOURAGING -> -r * 0.05f; else -> 0f }
+        drawLine(ink, Offset(o.x - r * 0.38f, by + tilt), Offset(o.x - r * 0.14f, by - tilt), r * 0.05f, StrokeCap.Round)
+        drawLine(ink, Offset(o.x + r * 0.14f, by - tilt), Offset(o.x + r * 0.38f, by + tilt), r * 0.05f, StrokeCap.Round)
+        // eyes with glasses; a short blink every few seconds, closed when muted
+        val ey = o.y + r * 0.05f
+        val closed = state == AvatarState.MUTED || (blink > 0.96f)
+        for (sx in listOf(-1f, 1f)) {
+            val cx = o.x + sx * r * 0.26f
+            if (closed) drawLine(ink, Offset(cx - r * 0.09f, ey), Offset(cx + r * 0.09f, ey), r * 0.05f, StrokeCap.Round)
+            else drawCircle(ink, r * 0.065f, Offset(cx, ey))
+            drawCircle(ink, r * 0.17f, Offset(cx, ey), style = Stroke(r * 0.035f))
         }
+        drawLine(ink, Offset(o.x - r * 0.09f, ey), Offset(o.x + r * 0.09f, ey), r * 0.03f)
         // mouth
-        val my = ctr.y + r * 0.36f
+        val my = o.y + r * 0.36f
         when {
-            speaking -> drawOval(Color(0xFF8D1D1D), Offset(ctr.x - r * 0.15f, my - r * 0.05f), Size(r * 0.30f, r * (0.06f + 0.16f * phase)))
-            state == AvatarState.WARNING -> drawLine(Color(0xFF8D1D1D), Offset(ctr.x - r * 0.17f, my), Offset(ctr.x + r * 0.17f, my), r * 0.06f, StrokeCap.Round)
-            else -> drawArc(Color(0xFF8D1D1D), 20f, 140f, false, Offset(ctr.x - r * 0.18f, my - r * 0.14f), Size(r * 0.36f, r * 0.28f), style = Stroke(r * 0.05f, cap = StrokeCap.Round))
+            speaking -> drawOval(lip, Offset(o.x - r * 0.15f, my - r * 0.05f), Size(r * 0.30f, r * (0.06f + 0.16f * phase)))
+            state == AvatarState.WARNING -> drawLine(lip, Offset(o.x - r * 0.16f, my), Offset(o.x + r * 0.16f, my), r * 0.055f, StrokeCap.Round)
+            state == AvatarState.ENCOURAGING -> drawArc(lip, 10f, 160f, false, Offset(o.x - r * 0.2f, my - r * 0.16f), Size(r * 0.4f, r * 0.32f), style = Stroke(r * 0.06f, cap = StrokeCap.Round))
+            else -> drawArc(lip, 25f, 130f, false, Offset(o.x - r * 0.17f, my - r * 0.13f), Size(r * 0.34f, r * 0.26f), style = Stroke(r * 0.045f, cap = StrokeCap.Round))
+        }
+        // analysis: three pulsing dots beside the hat
+        if (state == AvatarState.ANALYZING) for (i in 0..2) {
+            val a = if (dots.toInt() == i) 1f else 0.3f
+            drawCircle(c.copy(alpha = a), r * 0.06f, Offset(o.x + r * (0.55f + i * 0.17f), o.y - r * 0.62f))
         }
     }
 }
@@ -275,9 +296,9 @@ fun TeacherSettingsDialog(runtime: TeacherRuntime, controller: TeacherController
                             Text(label, Modifier.weight(1f), fontSize = 14.sp); Switch(v, set)
                         }
                     sw("فعال‌سازی استاد", cfg.enabled) { b -> upd { it.copy(enabled = b) } }
-                    sw("گفتار خودکار", cfg.autoSpeech) { b -> upd { it.copy(autoSpeech = b) } }
+                    sw("نظر خودکار استاد", cfg.autoSpeech) { b -> upd { it.copy(autoSpeech = b) } }
+                    sw("خواندن با صدا (آزمایشی؛ به صدای فارسی گوشی نیاز دارد)", cfg.voiceOn) { b -> upd { it.copy(voiceOn = b) } }
                     sw("حالت سکوت", cfg.muted) { b -> upd { it.copy(muted = b) } }
-                    sw("اعراب‌گذاری تلفظ (آزمایشی)", cfg.diacritics) { b -> upd { it.copy(diacritics = b) } }
                     Text("سرعت صدا: ${"%.2f".format(cfg.rate)}", fontSize = 13.sp)
                     Slider(cfg.rate, { v -> upd { it.copy(rate = v) } }, valueRange = 0.5f..1.6f)
                     Text("بلندی صدا: ${(cfg.volume * 100).toInt()}٪", fontSize = 13.sp)
@@ -303,30 +324,9 @@ fun TeacherSettingsDialog(runtime: TeacherRuntime, controller: TeacherController
                     if (runtime.models.lowMemory) Text("حافظهٔ این گوشی کم است؛ حالت سبک پیشنهاد می‌شود.", fontSize = 11.sp, color = Color(0xFFB26A00))
                     ui?.let {
                         Text("حالت هوشمند: ${if (it.smartReady) "آماده" else "غیرفعال"} — ${it.smartNote}", fontSize = 11.sp, color = Color(0xFF455A64))
-                        if (it.engineLabel.isNotBlank()) Text("موتور صدا: ${it.engineLabel}", fontSize = 11.sp, color = Color(0xFF455A64))
-                        it.voiceNotice?.let { n -> Text(n, fontSize = 11.sp, color = Color(0xFFB26A00)) }
-                    }
-                    key(refresh) {
-                        TextButton({ controller?.say("سلام. این یک آزمایش صدای استاد است. اگر صدایم را می‌شنوی، همه‌چیز درست است."); refresh++ }, enabled = controller != null) { Text("آزمایش صدای استاد") }
-                        runtime.models.neuralLast()?.let { Text(it, fontSize = 11.sp, color = Color(0xFF455A64)) }
-                        runtime.models.neuralReport()?.let { rep ->
-                            Text(rep, fontSize = 11.sp, color = Color(0xFFD32F2F))
-                            TextButton({ runtime.models.resetNeural(); refresh++ }) { Text("فعال‌سازی دوبارهٔ صدای عصبی") }
-                        }
                     }
                     Divider()
-                    Text("صدا", fontSize = 13.sp)
                     key(refresh) {
-                        val voices = runtime.models.voices()
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(cfg.voiceId == "auto", { upd { it.copy(voiceId = "auto") } }, { Text("خودکار", fontSize = 11.sp) })
-                            voices.forEach { v -> FilterChip(cfg.voiceId == v.id, { upd { it.copy(voiceId = v.id) } }, { Text(v.id, fontSize = 11.sp) }) }
-                        }
-                        if (voices.isEmpty()) Text(
-                            "هیچ بستهٔ صدای عصبی نصب نیست؛ از صدای فارسی سیستم استفاده می‌شود. راهنمای نصب: assets/teacher/voices/README_fa.txt",
-                            fontSize = 11.sp, color = Color(0xFF455A64),
-                        )
-                        Divider()
                         Text("مدل‌های زبانی آفلاین (.gguf)", fontSize = 13.sp)
                         val models = runtime.models.models()
                         if (models.isEmpty()) Text("مدلی نصب نیست. استاد در حالت سبک (قانون‌محور) کار می‌کند.", fontSize = 11.sp, color = Color(0xFF455A64))

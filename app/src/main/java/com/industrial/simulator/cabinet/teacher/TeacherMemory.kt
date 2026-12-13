@@ -50,11 +50,51 @@ class TeacherMemory(private val store: TeacherStore, private val clock: () -> Lo
 
     private fun stat(topic: String) = store.topics().firstOrNull { it.topic == topic } ?: TopicStat(topic)
 
-    fun recordMistake(topic: String) = store.putTopic(stat(topic).let { it.copy(errors = it.errors + 1, lastSeen = clock(), lastError = clock()) })
-    fun recordSuccess(topic: String) = store.putTopic(stat(topic).let { it.copy(successes = it.successes + 1, lastSeen = clock()) })
+    fun recordMistake(topic: String) {
+        store.putTopic(stat(topic).let { it.copy(errors = it.errors + 1, lastSeen = clock(), lastError = clock()) })
+        if (num("open_$topic") == 0L) { store.put("open_$topic", clock().toString()); store.put("hsince_$topic", "0") }   // the clock for "time until fixed"
+    }
+
+    fun recordSuccess(topic: String) {
+        store.putTopic(stat(topic).let { it.copy(successes = it.successes + 1, lastSeen = clock()) })
+        val opened = num("open_$topic")
+        if (opened > 0L) {   // a mistake in this topic was open: this success is its correction
+            inc("fixes_$topic"); inc("fixms_$topic", maxOf(0L, clock() - opened))
+            if (num("hsince_$topic") == 0L) inc("indep_$topic") else inc("dep_$topic")
+            store.put("open_$topic", "0")
+        }
+    }
+
     fun recordHint(topic: String?) {
         inc("hints")
-        if (topic != null) store.putTopic(stat(topic).let { it.copy(hints = it.hints + 1, lastSeen = clock()) })
+        if (topic != null) { store.putTopic(stat(topic).let { it.copy(hints = it.hints + 1, lastSeen = clock()) }); inc("hsince_$topic") }
+    }
+
+    /** Which kind of help was given for the topic and how the student reacted next (see [recordSuccess]/[recordMistake]). */
+    fun recordHintKind(topic: String?, kind: String) { if (topic != null) store.put("lasthint_$topic", kind) }
+
+    fun markReviewed(topic: String) = store.put("last_reviewed", topic)
+    fun lastReviewed(): String? = store.get("last_reviewed")
+
+    /** What the memory knows about one topic beyond plain counts. */
+    data class TopicExt(val fixes: Int, val avgFixSec: Int, val independent: Int, val dependent: Int, val lastHint: String?, val repeats: Int)
+    fun ext(topic: String): TopicExt {
+        val fixes = num("fixes_$topic").toInt()
+        return TopicExt(fixes, if (fixes == 0) 0 else (num("fixms_$topic") / fixes / 1000).toInt(), num("indep_$topic").toInt(), num("dep_$topic").toInt(),
+            store.get("lasthint_$topic"), stat(topic).errors)
+    }
+
+    /** Level of ONE topic: independent fixes raise it, many errors / dependence on hints lower it. Unknown topic -> [fallback]. */
+    fun topicLevel(topic: String, fallback: Level): Level {
+        val s = store.topics().firstOrNull { it.topic == topic } ?: return fallback
+        val x = ext(topic)
+        return when {
+            s.errors >= 2 && s.errors > s.successes + x.independent -> Level.BASIC
+            x.independent >= 3 && x.independent >= x.dependent * 2 && s.errors <= s.successes -> Level.ADVANCED
+            s.successes + s.errors == 0 -> fallback
+            x.independent >= 1 || s.successes >= 2 -> if (fallback == Level.BASIC) Level.MID else fallback
+            else -> fallback
+        }
     }
 
     /** [lesson] = lesson id or "free"; [unaided] = completed without any hint. */

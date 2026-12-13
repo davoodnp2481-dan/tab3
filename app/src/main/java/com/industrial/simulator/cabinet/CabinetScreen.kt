@@ -166,6 +166,8 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             lessonId = lesson?.name, troubleshooting = tFault,
         ))
     }
+    LaunchedEffect(sel, teacher) { teacher?.onSelect(sel) }
+    LaunchedEffect(wireFrom, teacher) { teacher?.onTerminal(wireFrom?.first, wireFrom?.second) }
     LaunchedEffect(probe) {
         val p = probe
         val hot = p != null && cab.allWires().indices.any { n ->
