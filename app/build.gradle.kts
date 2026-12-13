@@ -26,6 +26,8 @@ android {
         // Always increases with every build (minutes since 1970), as required for updates.
         versionCode = (System.currentTimeMillis() / 60000L).toInt()
         versionName = "3.4.0"
+        // keep the APK smaller: the neural voice runtime only for real phones
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     // Release signing key comes from environment variables (GitHub Secrets) - it is NEVER stored in the repo.
     val releaseKeystore = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
@@ -72,6 +74,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    // offline neural TTS runtime (downloaded by tools/fetch_teacher_assets.sh)
+    implementation(files("libs/sherpa-onnx-2.0.3.aar"))
 }
 
 tasks.withType<Test> { testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }

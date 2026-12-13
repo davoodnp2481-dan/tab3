@@ -94,9 +94,9 @@ class TeacherModelManager(private val context: Context) {
 
     fun models(): List<File> = modelsDir.listFiles { f -> f.isFile && f.extension.equals("gguf", true) }?.sortedBy { it.name }.orEmpty()
 
-    /** A voice pack is a folder with a Piper-style .onnx model, its .onnx.json config and a licence file. */
+    /** A voice pack is a folder with model.onnx + tokens.txt (+ espeak-ng-data/ for Piper voices) and a licence/MODEL_CARD file. */
     fun voices(): List<VoicePack> = voicesDir.listFiles { f -> f.isDirectory }.orEmpty().filter { d ->
-        d.listFiles().orEmpty().any { it.name.endsWith(".onnx") } && d.listFiles().orEmpty().any { it.name.endsWith(".onnx.json") }
+        File(d, "model.onnx").isFile && File(d, "tokens.txt").isFile
     }.map { d -> VoicePack(d.name, d, d.listFiles().orEmpty().any { it.name.startsWith("LICENSE", true) || it.name.startsWith("MODEL_CARD", true) }) }
 
     /** Copies a file the student picked into the model folder. Returns the saved file or null. */
@@ -112,21 +112,6 @@ class TeacherModelManager(private val context: Context) {
     fun delete(f: File) = f.deleteRecursively()
 
     val lowMemory: Boolean get() = (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).let { it.isLowRamDevice || ActivityManager.MemoryInfo().also { m -> it.getMemoryInfo(m) }.totalMem < 3L * 1024 * 1024 * 1024 }
-}
-
-/**
- * Slot for a neural Persian voice (Piper / VITS in ONNX). It reports itself unavailable until an ONNX runtime and
- * a phonemizer are linked into the app AND a voice pack is installed, so the fallback voice is used and announced.
- * It does NOT fake speech: [speak] fails honestly.
- */
-class NeuralVoiceSlot(private val models: TeacherModelManager) : VoiceEngine {
-    override val id = "neural"
-    override val label = "صدای عصبی فارسی"
-    private val runtimeLinked: Boolean = runCatching { Class.forName("ai.onnxruntime.OrtEnvironment") }.isSuccess && runCatching { Class.forName("com.industrial.simulator.cabinet.teacher.PiperRuntime") }.isSuccess
-    override fun isAvailable() = runtimeLinked && models.voices().isNotEmpty()
-    override fun speak(text: String, tone: Tone, rate: Float, volume: Float, done: (Boolean) -> Unit) = done(false)
-    override fun stop() {}
-    override fun release() {}
 }
 
 /**
@@ -177,7 +162,7 @@ class TeacherRuntime private constructor(private val context: Context) {
 
     fun newController(scope: CoroutineScope, greet: Boolean): TeacherController {
         val tts = AndroidTtsEngine(context)
-        val voice = TeacherVoice(listOf(NeuralVoiceSlot(models), tts))
+        val voice = TeacherVoice(listOf(NeuralVoiceSlot(context, models) { settings.value.voiceId }, tts))
         if (models.lowMemory && settings.value.mode == EngineMode.SMART && !llm.isReady) settings.update { it.copy(mode = EngineMode.LIGHT) }
         return TeacherController(scope, settings, memory, knowledge, personality, voice, llm, greetOnStart = greet,
             profileFor = { id -> com.industrial.simulator.cabinet.Lesson.values().firstOrNull { it.name == id }?.let(LessonProfiles::of) })

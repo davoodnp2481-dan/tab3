@@ -31,7 +31,7 @@ class TeacherVoice(private val engines: List<VoiceEngine>, private val onStatus:
         val a = active()
         val fallback = a != null && a !== engines.first()
         val notice = when {
-            a == null -> "هیچ صدای فارسی روی این گوشی در دسترس نیست؛ متن استاد فقط نمایش داده می‌شود. در تنظیمات گوشی «تبدیل متن به گفتار» فارسی را نصب کنید."
+            a == null -> "صدای فارسی در دسترس نیست (نه صدای عصبی برنامه و نه موتور فارسی گوشی)؛ استاد به کارش ادامه می‌دهد و متن توضیحات را نمایش می‌دهد."
             fallback -> "صدای عصبی فارسی نصب یا قابل استفاده نیست؛ صدای جایگزین (${a.label}) فعال شد."
             else -> null
         }
