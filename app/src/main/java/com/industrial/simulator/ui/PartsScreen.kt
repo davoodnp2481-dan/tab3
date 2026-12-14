@@ -34,7 +34,7 @@ fun PartsScreen(onBack: () -> Unit) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { TextButton(onBack) { Text("بازگشت") } }
+        item { Text("قطعات", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
         items(parts) { p ->
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {

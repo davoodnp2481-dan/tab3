@@ -161,7 +161,9 @@ class BrainTest {
         assertEquals(listOf(TeachMode.HINT, TeachMode.TEACH, TeachMode.SOLVE), listOf(h1.mode, h2.mode, h3.mode)); assertTrue(h1.direct && h1.speak)
         assertEquals(3, rig.memory.profile().hintsUsed)
         val q = rig.brain.onHelp(HelpKind.QUESTION, null, emptyList(), null); assertEquals(Reaction.QUESTION, q.reaction)
-        val a = rig.brain.onHelp(HelpKind.GUIDE, null, emptyList(), null); assertEquals(Reaction.ANSWER, a.reaction)
+        assertTrue(q.text.startsWith("می‌دونی که"))
+        val a = rig.brain.onHelp(HelpKind.EXPLAIN, null, emptyList(), null); assertEquals(Reaction.ANSWER, a.reaction); assertTrue(a.text.isNotBlank())
+        assertTrue(rig.brain.onHelp(HelpKind.KNOWN, null, emptyList(), null).speak.not())
         assertEquals(Reaction.ANSWER, rig.brain.onHelp(HelpKind.REPEAT, null, emptyList(), null).reaction)
     }
 

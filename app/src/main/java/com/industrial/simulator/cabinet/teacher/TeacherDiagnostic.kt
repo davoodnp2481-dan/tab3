@@ -50,7 +50,7 @@ object TeacherDiagnostic {
 
     fun clean(msg: String) = msg.replace("⚠", "").trim()
 
-    fun analyze(s: CircuitSnapshot, ctx: DiagContext = DiagContext()): List<Diagnosis> {
+    fun analyze(s: CircuitSnapshot, ctx: DiagContext = DiagContext(), lesson: LessonProfile? = null): List<Diagnosis> {
         val n = s.nets()
         val out = ArrayList<Diagnosis>()
         out += shorts(s, n)
@@ -63,6 +63,8 @@ object TeacherDiagnostic {
         out += timerProblems(s, n)
         out += reversing(s, n)
         out += coilNoPower(s, n)
+        out += thermalRules(s, n, lesson)
+        out += lessonBehaviour(s, lesson)
         return out.distinctBy { it.id }.sortedWith(compareByDescending<Diagnosis> { it.severity }.thenByDescending { it.confidence })
     }
 
@@ -318,6 +320,69 @@ object TeacherDiagnostic {
                 "A2 را تا کجا می‌شود دنبال کرد؟", Severity.NOTICE, DiagClass.FAULT, "phase_neutral", listOf(HighlightTarget.Terminal(k.id, "A2")))
         }
         return out
+    }
+
+    // ---- bimetal and the lesson's behaviour tests ---------------------------------------------------------------
+
+    /**
+     * The bimetal's closed contact 95-96 must sit in series with the coil path, otherwise an overload cannot switch the
+     * contactor off. Judged from the wiring (structure) and, in lessons, from the engine's own trip test.
+     */
+    private fun thermalRules(s: CircuitSnapshot, n: Nets, lesson: LessonProfile?): List<Diagnosis> {
+        val out = ArrayList<Diagnosis>()
+        val thermals = s.partsOf("THERMAL")
+        val tripFailed = s.failedChecks().any { it.title.contains("بی‌متال") }
+        val nxt = lesson?.next(s)
+        val pendingThermal = nxt != null && (nxt.a.kind == "THERMAL" || nxt.b.kind == "THERMAL")
+        val needsThermal = lesson != null && "thermal" in lesson.topics
+        if (needsThermal && thermals.isEmpty()) {
+            return listOf(Diagnosis("thermal_missing", "بی‌متال در تابلو نیست", "روی کنتاکتور", null, null, null,
+                "این درس به بی‌متال نیاز دارد ولی بی‌متالی روی کنتاکتور نصب نیست.", listOf("در فهرست قطعات تابلو بی‌متالی دیده نمی‌شود"), 0.95f,
+                "یک بی‌متال را از کتابخانهٔ قطعات روی کنتاکتور نصب کن و کنتاکت 95-96 آن را در مسیر فرمان ببند.",
+                "بی‌متال در اضافه‌بار کنتاکت بستهٔ 95-96 را باز می‌کند و بوبین را بی‌برق می‌کند؛ بدون آن موتور از اضافه‌بار محافظت نمی‌شود.",
+                "برای حفاظت موتور از اضافه‌بار چه قطعه‌ای کم است؟", Severity.WARNING, DiagClass.INCOMPLETE, "thermal"))
+        }
+        for (t in thermals) {
+            val host = s.parts.firstOrNull { it.id == t.host } ?: s.partsOf("CONTACTOR").firstOrNull()
+            val coilWired = host != null && n.wired(host.id, "A1") && n.wired(host.id, "A2")
+            val w95 = n.wired(t.id, "95"); val w96 = n.wired(t.id, "96")
+            val hl = listOf(HighlightTarget.Terminal(t.id, "95"), HighlightTarget.Terminal(t.id, "96"))
+            val relevant = if (lesson != null) needsThermal && (pendingThermal || (tripFailed && nxt == null)) else coilWired
+            if (!relevant) continue
+            if (!w95 && !w96) out += Diagnosis("thermal_unwired:${t.id}", "بی‌متال در مدار نیست", "ترمینال‌های 95 و 96 ${t.title}", t.id, t.title, "95",
+                "کنتاکت بستهٔ 95-96 بی‌متال به هیچ جا سیم‌کشی نشده؛ پس مدار بدون حفاظت اضافه‌بار کار می‌کند.",
+                listOf("روی ترمینال‌های 95 و 96 بی‌متال سیمی نیست") + (if (tripFailed) listOf("آزمون شبیه‌ساز: تریپ بی‌متال کنتاکتور را قطع نمی‌کند") else emptyList()),
+                if (lesson != null) 0.92f else 0.6f,
+                "کنتاکت 95-96 را سری با مسیر فرمان ببند؛ مثلاً از خروجی استارت به 95 و از 96 به A1 بوبین.",
+                "بی‌متال در اضافه‌بار کنتاکت بستهٔ 95-96 را باز می‌کند. این کنتاکت باید پشت‌سرهم (سری) با بوبین باشد تا با باز شدنش کنتاکتور قطع شود.",
+                "اگر موتور اضافه‌بار بگیرد، کنتاکت بی‌متال در کدام قسمت مسیر فرمان قرار دارد؟", Severity.WARNING, DiagClass.INCOMPLETE, "thermal", hl)
+            else if (w95 != w96) out += Diagnosis("thermal_half:${t.id}", "بی‌متال نیمه‌کاره سیم‌کشی شده", "ترمینال ${if (w95) "96" else "95"} ${t.title}", t.id, t.title, if (w95) "96" else "95",
+                "فقط یک سر کنتاکت 95-96 سیم دارد؛ مسیر فرمان از بی‌متال عبور نمی‌کند.", listOf("روی ترمینال ${if (w95) "96" else "95"} سیمی نیست"), 0.85f,
+                "سر دیگر کنتاکت بی‌متال را هم در مسیر بوبین ببند.", "کنتاکت بی‌متال مثل یک کلید است و باید هر دو سرش در مسیر باشد.",
+                "کدام سر بی‌متال سیم ندارد؟", Severity.WARNING, DiagClass.INCOMPLETE, "thermal", hl)
+            else if (lesson != null && tripFailed && lesson.next(s) == null) out += Diagnosis("thermal_parallel:${t.id}", "بی‌متال سری با بوبین نیست", "کنتاکت 95-96 ${t.title}", t.id, t.title, "95",
+                "بی‌متال سیم دارد ولی تریپ آن کنتاکتور را قطع نمی‌کند؛ احتمالاً کنتاکت 95-96 در مسیر دیگری یا موازی بسته شده.",
+                listOf("آزمون شبیه‌ساز: با تریپ بی‌متال کنتاکتور قطع نشد", "هر دو ترمینال 95 و 96 سیم دارند"), 0.8f,
+                "مطمئن شو تمام جریان بوبین از 95 به 96 عبور می‌کند؛ سیمی که از روی بی‌متال رد می‌شود یا مسیر موازی را بردار.",
+                "اگر کنتاکت بی‌متال موازی با مسیر دیگر باشد، با باز شدنش جریان از راه دیگر ادامه می‌دهد و حفاظت بی‌اثر می‌شود.",
+                "برق بوبین فقط از یک مسیر می‌آید یا یک راه دیگر هم دارد؟", Severity.WARNING, DiagClass.MISTAKE, "thermal", hl)
+        }
+        return out
+    }
+
+    /** Failed lesson tests the engine proved, reported only when every planned wiring step is already done. */
+    private fun lessonBehaviour(s: CircuitSnapshot, lesson: LessonProfile?): List<Diagnosis> {
+        if (lesson == null || s.checks.isEmpty() || lesson.next(s) != null) return emptyList()
+        return s.failedChecks().filter { !it.title.contains("بی‌متال") }.map { c ->
+            val safety = c.title.startsWith("ایمنی")
+            Diagnosis("check:${c.title.hashCode()}", if (safety) "مشکل ایمنی در مدار" else "رفتار مدار درست نیست", "نتیجهٔ آزمون: ${c.title}", null, null, null,
+                "همهٔ اتصال‌های معمول این درس انجام شده ولی آزمون شبیه‌ساز برقرار نیست: ${c.title}.",
+                listOf("شبیه‌ساز این رفتار را بررسی کرد و نتیجه ناموفق بود: ${c.title}"), 0.8f,
+                "اتصال‌ها را یکی‌یکی مقایسه کن؛ مخصوصاً نوع کنتاکت (باز یا بسته) و ترتیب قرارگیری در مسیر فرمان.",
+                "رفتار مدار از ترتیب و نوع کنتاکت‌ها در مسیر بوبین می‌آید؛ اگر یکی را اشتباه ببندیم، آزمون برقرار نمی‌شود.",
+                "این رفتار از کدام قسمت مسیر فرمان می‌آید؟", if (safety) Severity.WARNING else Severity.NOTICE, if (safety) DiagClass.DANGER else DiagClass.FAULT,
+                "troubleshooting", safetyFirst = safety)
+        }
     }
 
     /** First control-path part where voltage is present on one terminal of a switching pair but not on the other. */

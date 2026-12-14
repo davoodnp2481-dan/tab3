@@ -70,9 +70,6 @@ fun EditorScreen(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy, titleContentColor = Color.White,
                     actionIconContentColor = Color.White, navigationIconContentColor = Color.White),
                 actions = {
-                    TextButton(onClick = vm::toggleMode, contentPadding = PaddingValues(horizontal = 6.dp), modifier = Modifier.height(40.dp)) {
-                        Text(if (realistic) "IEC" else "انیمیشنی", color = Color(0xFFFFC107), fontSize = 12.sp)
-                    }
                     IconButton(onClick = vm::undo, modifier = Modifier.size(40.dp), enabled = state.canUndo && !simActive) { Icon(Icons.Filled.Undo, "Undo") }
                     IconButton(onClick = vm::redo, modifier = Modifier.size(40.dp), enabled = state.canRedo && !simActive) { Icon(Icons.Filled.Redo, "Redo") }
                     IconButton(onClick = vm::runSimulation, modifier = Modifier.size(40.dp), enabled = state.simMode != SimMode.RUNNING) {
@@ -83,9 +80,7 @@ fun EditorScreen(
                     Box {
                         IconButton({ menu = true }, Modifier.size(40.dp)) { Icon(Icons.Filled.MoreVert, "بیشتر") }
                         DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text(if (realistic) "نمایش IEC (استاندارد)" else "نمایش انیمیشنی قطعات") }, { menu = false; vm.toggleMode() })
                             DropdownMenuItem({ Text("پروژه‌های نمونه") }, { menu = false; showSamples = true })
-                            DropdownMenuItem({ Text(if (state.soundOn) "صدا (انیمیشنی): روشن" else "صدا (انیمیشنی): خاموش") }, { menu = false; vm.toggleSound() })
                             DropdownMenuItem({ Text("ریست شبیه‌سازی") }, { menu = false; vm.resetSimulation() })
                             DropdownMenuItem({ Text("پروژه جدید") }, { menu = false; onNew() })
                             DropdownMenuItem({ Text("باز کردن پروژه") }, { menu = false; onOpen() })

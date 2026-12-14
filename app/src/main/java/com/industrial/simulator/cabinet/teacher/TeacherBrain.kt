@@ -24,6 +24,8 @@ class TeacherBrain(
     private var lastTopic: String? = null
     private var lastDiag: Diagnosis? = null
     private var pendingAnswer: String? = null
+    private var gridExplained = false
+    private val explainCount = HashMap<String, Int>()
     val awaitingAnswer: Boolean get() = pendingAnswer != null
 
     /** Fraction of the key words of [expected] that appear (by 4-letter stem) in the learner's typed [given] answer. */
@@ -223,7 +225,7 @@ class TeacherBrain(
         val actionable = diags.filter { it.cls != DiagClass.INFO }
         val top = actionable.firstOrNull()
         if (kind == HelpKind.ANSWER) {
-            val a = pendingAnswer ?: return direct("الان سؤالی از تو نپرسیده‌ام. اگه خواستی، دکمهٔ «یک سؤال از من بپرس» رو بزن.", Reaction.ANSWER)
+            val a = pendingAnswer ?: return direct("الان سؤالی از تو نپرسیده‌ام. اگه خواستی، دکمهٔ «می‌دونی که ...؟» رو بزن.", Reaction.ANSWER)
             pendingAnswer = null
             val ratio = answerScore(userText.orEmpty(), a)
             val verdict = when {
@@ -250,10 +252,10 @@ class TeacherBrain(
                         direct(dialogue.forDiagnosis(top, TeachMode.values()[hintLevel - 1], lv), Reaction.HINT, top.topic, top, TeachMode.values()[hintLevel - 1], Tone.CALM) }
                     snap != null && lesson != null && lesson.next(snap) != null -> {
                         val l = lesson.next(snap)!!
-                        val t = snap.partsOf(l.b.kind).getOrNull(l.b.index)
-                        direct("مرحلهٔ بعد: ${snap.title(snap.partsOf(l.a.kind).getOrNull(l.a.index)?.id ?: 0)} را به ${t?.title ?: "قطعهٔ بعدی"} وصل کن. " + (if (lv == Level.BASIC) "اگه لازم شد با دکمهٔ راهنمایی بیشتر می‌گم." else ""),
-                            Reaction.HINT, l.topic, hl = listOfNotNull(t?.let { HighlightTarget.Part(it.id) }))
+                        direct(nextStepText(snap, lesson, l, lv), Reaction.HINT, l.topic, hl = stepHighlights(snap, l))
                     }
+                    snap != null && snap.failedChecks().isNotEmpty() ->
+                        direct("همهٔ اتصال‌های معمول انجام شده، ولی این رفتار هنوز درست نیست: ${snap.failedChecks().first().title}. نوع کنتاکت‌ها و ترتیبشون توی مسیر فرمان رو دوباره نگاه کن.", Reaction.HINT)
                     else -> direct(dialogue.say("no_diag"), Reaction.HINT)
                 }
             }
@@ -277,8 +279,14 @@ class TeacherBrain(
             }
             HelpKind.CHECK -> {
                 if (top != null) { lastDiag = top; lastTopic = top.topic
-                    val prog = if (snap != null && lesson != null && lesson.expected.isNotEmpty()) dialogue.say("progress", mapOf("done" to "${lesson.done(snap).size}", "total" to "${lesson.expected.size}")) + " " else ""
+                    val prog = if (snap != null && lesson != null && lesson.expected.isNotEmpty()) dialogue.say("progress", mapOf("done" to "${lesson.done(snap).size}", "total" to "${lesson.active(snap).size}")) + " " else ""
                     direct(prog + dialogue.forDiagnosis(top, if (lv == Level.BASIC) TeachMode.TEACH else TeachMode.HINT, lv), Reaction.EXPLANATION, top.topic, top, tone = Tone.CALM) }
+                else if (snap != null && snap.failedChecks().isNotEmpty()) {
+                    // the engine's own tests decide: never say "all fine" while one of them fails
+                    val nx = lesson?.next(snap)
+                    if (nx != null) direct(nextStepText(snap, lesson, nx, lv, pending = true), Reaction.EXPLANATION, nx.topic, hl = stepHighlights(snap, nx), tone = Tone.CALM)
+                    else direct("هنوز این رفتار مدار درست نیست: ${snap.failedChecks().first().title}. مسیر فرمان رو از فاز تا بوبین دوباره دنبال کن.", Reaction.EXPLANATION, tone = Tone.CALM)
+                }
                 else direct(dialogue.say("check_ok") + " " + dialogue.say("no_diag"), Reaction.EXPLANATION)
             }
             HelpKind.EXAMPLE -> {
@@ -293,19 +301,61 @@ class TeacherBrain(
                 if (txt == null) direct(dialogue.say("example_none"), Reaction.ANSWER)
                 else direct(dialogue.say(if (kind == HelpKind.SIMPLER) "simple_prefix" else "expert_prefix") + " " + txt, Reaction.ANSWER, t)
             }
-            HelpKind.QUESTION -> {
-                val pool = (memory.weakTopics() + lesson?.topics.orEmpty() + knowledge.topicsWithQuestions()).distinct().filter { knowledge.question(it, lv) != null }
+            HelpKind.QUESTION -> {   // "می‌دونی که …؟": a fact, then the learner answers with the two buttons (yes / explain)
+                val pool = (memory.weakTopics() + lesson?.topics.orEmpty() + knowledge.topicsWithQuestions()).distinct().filter { dialogue.didYouKnow(it, lv) != null }
                 val t = pool.firstOrNull { it !in pickedQuestions } ?: pool.firstOrNull()
-                val q = t?.let { dialogue.question(it, lv) }
+                val q = t?.let { dialogue.didYouKnow(it, lv) }
                 if (t == null || q == null) direct(dialogue.say("nothing_to_ask"), Reaction.ANSWER)
-                else { pickedQuestions += t; pendingAnswer = q.second; lastTopic = t; direct(q.first, Reaction.QUESTION, t) }
+                else { pickedQuestions += t; pendingAnswer = null; lastTopic = t; direct(q, Reaction.QUESTION, t) }
             }
+            HelpKind.EXPLAIN -> {
+                val t = lastTopic ?: top?.topic ?: lesson?.topics?.firstOrNull()
+                if (t == null) direct(dialogue.say("example_none"), Reaction.ANSWER)
+                else {
+                    val n = (explainCount[t] ?: 0) + 1; explainCount[t] = n
+                    memory.recordHint(t)
+                    val txt = when (n) {
+                        1 -> dialogue.topicExplanation(t, levelFor(t, lv).lower(), true)
+                        2 -> dialogue.example(t, lv) ?: dialogue.topicExplanation(t, Level.BASIC, true)
+                        else -> dialogue.topicExplanation(t, Level.BASIC, true)
+                    }
+                    lastTopic = t
+                    if (txt == null) direct(dialogue.say("example_none"), Reaction.ANSWER) else direct(txt, Reaction.ANSWER, t, tone = Tone.CALM)
+                }
+            }
+            HelpKind.KNOWN -> { memory.recordSuccess(lastTopic ?: "wiring_method"); TeacherResponse.silent("known") }
             HelpKind.ANSWER -> TeacherResponse.silent("answer")
             HelpKind.MUTE -> direct(dialogue.say("muted_on"), Reaction.ANSWER)
             HelpKind.UNMUTE -> direct(dialogue.say("muted_off"), Reaction.ANSWER)
             HelpKind.REPEAT -> lastText?.let { direct(it, Reaction.ANSWER, lastTopic, hl = lastHighlights) } ?: direct(dialogue.say("repeat_none"), Reaction.ANSWER)
             HelpKind.STOP -> TeacherResponse.silent("stopped")
         }
+    }
+
+    /** Name of the n-th part of a kind; "شمارهٔ ۲" is added when the cabinet holds several of them. */
+    private fun partName(snap: CircuitSnapshot, r: PartRef): String {
+        val list = snap.partsOf(r.kind)
+        val t = list.getOrNull(r.index)?.title ?: TITLES[r.kind] ?: r.kind
+        return if (list.size > 1) "$t شمارهٔ ${r.index + 1}" else t
+    }
+
+    /** One wiring step in words, following the squared-sheet order of the standard diagram (top-left, downwards, then right). */
+    internal fun nextStepText(snap: CircuitSnapshot, lesson: LessonProfile, l: ExpectedLink, lv: Level, pending: Boolean = false): String {
+        val sb = StringBuilder()
+        if (!gridExplained && lv == Level.BASIC) {
+            gridExplained = true
+            sb.append("نقشهٔ استاندارد این مدار رو مثل یه برگهٔ شطرنجی تصور کن که هر قطعه یه خونه داره. از بالا سمت چپ شروع می‌کنیم، به پایین میایم و بعد می‌ریم ستون بعدی سمت راست. ")
+        }
+        sb.append(if (pending) "هنوز این مرحله مونده: " else "مرحلهٔ بعد: ")
+        sb.append("ترمینال ${l.at} ${partName(snap, l.a)} را به ")
+        sb.append(if (l.bt == "*") "شینهٔ نول" else "ترمینال ${l.bt} ${partName(snap, l.b)}").append(" وصل کن.")
+        lesson.cellOf(l.a, l.at)?.let { if (lv == Level.BASIC) sb.append(" (خونهٔ ستون ${it.col + 1}، ردیف ${it.row + 1})") }
+        return sb.toString()
+    }
+
+    internal fun stepHighlights(snap: CircuitSnapshot, l: ExpectedLink): List<HighlightTarget> {
+        val a = snap.partsOf(l.a.kind).getOrNull(l.a.index); val b = snap.partsOf(l.b.kind).getOrNull(l.b.index)
+        return listOfNotNull(a?.let { HighlightTarget.Terminal(it.id, l.at) }, if (l.bt == "*") b?.let { HighlightTarget.Part(it.id) } else b?.let { HighlightTarget.Terminal(it.id, l.bt) })
     }
 
     companion object {

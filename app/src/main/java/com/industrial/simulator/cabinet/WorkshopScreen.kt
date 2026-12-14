@@ -31,7 +31,7 @@ fun WorkshopScreen(onBack: () -> Unit) {
         Modifier.fillMaxSize().background(Color(0xFFF2F5F8)).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onBack) { Text("بازگشت") }
+        Text("کارگاه برق", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         listOf(Triple(1, "تابلو برق", R.drawable.cab_closed), Triple(2, "میز کار", R.drawable.cab_bench)).forEach { (n, title, image) ->
             Card({ choice = n }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {

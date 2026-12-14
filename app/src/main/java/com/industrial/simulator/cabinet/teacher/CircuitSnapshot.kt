@@ -42,7 +42,11 @@ data class CircuitSnapshot(
     val lessonId: String? = null,
     /** A hidden fault was injected for the troubleshooting exercise. */
     val troubleshooting: Boolean = false,
+    /** The lesson's behaviour tests, run by the real simulation engine on the current wiring (empty for free design). */
+    val checks: List<CheckSnap> = emptyList(),
 ) {
+    /** Behaviour tests that failed, without the layout-only ones (placement and duct routing). */
+    fun failedChecks() = checks.filter { !it.passed && !it.title.startsWith("جانمایی") && !it.title.startsWith("همهٔ سیم") }
     fun part(id: Int?) = parts.firstOrNull { it.id == id }
     fun partsOf(kind: String) = parts.filter { it.kind == kind }.sortedBy { it.id }
     fun title(id: Int) = part(id)?.title ?: "قطعه"

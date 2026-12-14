@@ -71,6 +71,13 @@ class TeacherDialogue(private val personality: Personality, private val knowledg
         return "$title: " + firstSentences(k.text, if (level == Level.BASIC) 2 else 3)
     }
 
+    /** "می‌دونی که …؟" built from the first sentence of the topic's explanation. */
+    fun didYouKnow(topic: String, level: Level): String? {
+        val k = knowledge.explain(topic, level) ?: return null
+        val s1 = firstSentences(k.text, 1).trim().trimEnd('.', '؟', '!', '?')
+        return if (s1.length < 12) null else "می‌دونی که $s1؟"
+    }
+
     fun question(topic: String, level: Level): Pair<String, String>? {
         val k = knowledge.question(topic, level) ?: return null
         return (say("ask_intro") + " " + k.question) to k.answer

@@ -503,7 +503,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private fun reset(p: Project, uri: String?) {
         undoStack.clear(); redoStack.clear()
         _state.update {
-            EditorState(project = p, fileUri = uri, zoom = 1f, offsetX = 300f, offsetY = 250f)
+            // only the IEC (standard) view exists; older saved projects are switched to it
+            EditorState(project = p.copy(mode = DesignMode.STANDARD), fileUri = uri, zoom = 1f, offsetX = 300f, offsetY = 250f)
         }
     }
 

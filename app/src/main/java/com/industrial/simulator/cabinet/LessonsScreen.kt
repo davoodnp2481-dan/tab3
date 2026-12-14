@@ -30,15 +30,15 @@ fun LessonsScreen(onBack: () -> Unit) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { TextButton(onBack) { Text("بازگشت") } }
+        item { Text("پروژه‌های آموزشی", fontSize = 20.sp, fontWeight = FontWeight.Bold) }
         items(Lesson.values().toList()) { l ->
             Card({ open = l }, Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                 Column(Modifier.padding(16.dp)) {
                     Text(l.title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(l.problem, fontSize = 13.sp, color = Color(0xFF607D8B))
-                    // last assessment: score and competency
+                    // last assessment: competency
                     prefs.getString("report_${l.name}", null)?.let {
-                        Text(it.lines().drop(1).take(2).joinToString(" | "), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(it.lines().drop(1).take(1).joinToString(" | "), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

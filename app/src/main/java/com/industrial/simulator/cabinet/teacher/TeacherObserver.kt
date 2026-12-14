@@ -9,7 +9,7 @@ data class CheckSnap(val title: String, val passed: Boolean)
  */
 class TeacherObserver(private val clock: () -> Long = System::currentTimeMillis, private val profileFor: (String?) -> LessonProfile? = { null }) {
     private var prev: CircuitSnapshot? = null
-    private var satisfied = emptySet<Int>()
+    private var satisfied = emptySet<ExpectedLink>()
     private val open = HashMap<String, String>()          // wire key -> diagnosis id of a mistake not yet fixed
     private val mistakeCounts = HashMap<String, Int>()
     private val lastMoved = HashMap<Int, Long>()
@@ -32,7 +32,7 @@ class TeacherObserver(private val clock: () -> Long = System::currentTimeMillis,
         val old = prev
         prev = cur
         val now = clock()
-        if (old == null) { satisfied = profileFor(cur.lessonId)?.done(cur).orEmpty(); return emptyList() }
+        if (old == null) { satisfied = profileFor(cur.lessonId)?.doneLinks(cur).orEmpty(); return emptyList() }
         val out = ArrayList<TeacherEvent>()
         diffParts(old, cur, now, out)
         diffWires(old, cur, now, out)
@@ -72,7 +72,7 @@ class TeacherObserver(private val clock: () -> Long = System::currentTimeMillis,
         val profile = profileFor(c.lessonId)
         val oldShorts = TeacherDiagnostic.shorts(o).map { it.id }.toSet()
         val shorts = TeacherDiagnostic.shorts(c).filter { it.id !in oldShorts }
-        val doneNow = profile?.done(c).orEmpty()
+        val doneNow = profile?.doneLinks(c).orEmpty()
 
         for (w in removed) {
             val pa = o.part(w.a)
@@ -95,8 +95,8 @@ class TeacherObserver(private val clock: () -> Long = System::currentTimeMillis,
                     out += ev(EventType.WIRE_SUSPECT, now, pa, w.at, w.b, sev = bad.severity, meta = mapOf("wire" to w.key, "count" to "${bump(bad.id)}"), d = bad)
                 }
                 profile != null && profile.stepsOf(c, w).isNotEmpty() && (doneNow - satisfied).isNotEmpty() -> {
-                    val step = profile.expected[(doneNow - satisfied).first()]
-                    out += ev(EventType.WIRE_CORRECT, now, pa, w.at, w.b, meta = mapOf("wire" to w.key, "topic" to step.topic, "step" to "${(doneNow - satisfied).first()}"))
+                    val step = (doneNow - satisfied).first()
+                    out += ev(EventType.WIRE_CORRECT, now, pa, w.at, w.b, meta = mapOf("wire" to w.key, "topic" to step.topic))
                 }
                 profile != null && profile.strict -> mismatch(c, w, profile)?.let { d ->
                     open[w.key] = "${d.topic}:${d.id}"

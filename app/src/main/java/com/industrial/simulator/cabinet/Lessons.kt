@@ -161,11 +161,9 @@ fun competencyReport(lesson: Lesson, checks: List<Check>, hint: Int, wrong: Int)
         "ایمنی" to checks.filter { it.title.startsWith("ایمنی") },
         "جانمایی و سیم‌کشی" to checks.filter { layout(it) },
     )
-    val score = maxOf(0, checks.count { it.passed } * 100 / maxOf(1, checks.size) - 5 * maxOf(0, hint - 1) - 3 * wrong)
     val competent = checks.isNotEmpty() && checks.all { it.passed }
     return buildString {
         appendLine("پروژه: ${lesson.title}")
-        appendLine("نمره: $score از ۱۰۰")
         appendLine("وضعیت: ${if (competent) "شایسته" else "نیازمند تمرین بیشتر"}")
         groups.forEach { (name, list) -> appendLine("$name: ${list.count { it.passed }} از ${list.size}") }
         appendLine("بالاترین سطح راهنمایی: $hint")

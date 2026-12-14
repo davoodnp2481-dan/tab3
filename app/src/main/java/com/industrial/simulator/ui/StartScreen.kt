@@ -128,12 +128,7 @@ fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, DesignMode) -> Un
             Column {
                 OutlinedTextField(name, { name = it }, label = { Text("نام پروژه") }, singleLine = true)
                 Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(mode == DesignMode.STANDARD, { mode = DesignMode.STANDARD }); Text("Standard / IEC")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(mode == DesignMode.REALISTIC, { mode = DesignMode.REALISTIC }); Text("انیمیشنی")
-                }
+                Text("نمایش: Standard / IEC", fontSize = 13.sp)
             }
         },
         confirmButton = { TextButton({ onCreate(name, mode) }) { Text("ایجاد") } },

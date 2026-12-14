@@ -87,6 +87,10 @@ import com.industrial.simulator.cabinet.teacher.SimSnap
 import com.industrial.simulator.simulation.SimResult
 import com.industrial.simulator.simulation.SimulationEngine
 
+/** Phase tester picture: 730 px tall = [TESTER_H_MM] mm; blade tip at picture px (2, 8), red end cap at (443, 681). */
+private const val TESTER_H_MM = 110f
+private val TESTER_TIP_OFFSET_MM = Offset(-(443f - 2f) * TESTER_H_MM / 730f, -(681f - 8f) * TESTER_H_MM / 730f)
+
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> Unit) {
@@ -122,7 +126,6 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     val haptic = LocalHapticFeedback.current
     // each lesson is saved on its own, so the free design is never overwritten
     val key = if (bench) "bench" else if (lesson == null) "c3" else "lesson_${lesson.name}"
-    var guide by remember { mutableStateOf(lesson != null) }
     var report by remember { mutableStateOf<List<Check>?>(null) }
     val prefs = context.getSharedPreferences("cabinet", Context.MODE_PRIVATE)
     var cab by remember {
@@ -158,12 +161,17 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     val tParts = remember(cab) { cab.toTeacherParts() }
     val tWires = remember(cab) { cab.toTeacherWires() }
     val tFault = remember(cab) { cab.wires.any { it.broken } || cab.items.any { it.dead } }
-    LaunchedEffect(teacher, tParts, tWires, tFault, result, live, pressed, lesson) {
+    // the lesson's own behaviour tests, run by the simulation engine off the main thread
+    var tChecks by remember { mutableStateOf(emptyList<com.industrial.simulator.cabinet.teacher.CheckSnap>()) }
+    LaunchedEffect(cab, lesson) {
+        tChecks = if (lesson == null) emptyList() else withContext(Dispatchers.Default) { runCatching { cab.assess(lesson).toTeacherChecks() }.getOrDefault(emptyList()) }
+    }
+    LaunchedEffect(teacher, tParts, tWires, tFault, result, live, pressed, lesson, tChecks) {
         val sim = result
         teacher?.onSnapshot(CircuitSnapshot(
             parts = tParts, wires = tWires,
             sim = if (live && sim != null) sim.toTeacherSim(true, pressed) else if (live) SimSnap(true, pressed = pressed) else null,
-            lessonId = lesson?.name, troubleshooting = tFault,
+            lessonId = lesson?.name, troubleshooting = tFault, checks = tChecks,
         ))
     }
     LaunchedEffect(sel, teacher) { teacher?.onSelect(sel) }
@@ -225,12 +233,19 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             .filter { it.second < maxOf(if (cab.item(it.first.first)?.kind == Kind.MOTOR) 16f else 5f, 20f / pxPerMm()) }.minByOrNull { it.second }?.first
     }
 
+    // The phase tester is held by its END (red cap) under the finger; the blade tip, which touches the terminal, sits up-left of the finger
+    // so the finger never covers the terminal. Wherever the finger touches, the end jumps to that place.
+    fun tipFor(finger: Offset): Offset {
+        val px = finger + TESTER_TIP_OFFSET_MM * pxPerMm()
+        return toMm(Offset(px.x.coerceIn(0f, view.width.toFloat()), px.y.coerceIn(0f, view.height.toFloat())))
+    }
+    fun centreTip() = tipFor(Offset(view.width / 2f, view.height / 2f))
+    androidx.activity.compose.BackHandler(onBack = onBack)
+
     Column(Modifier.fillMaxSize().background(Color(0xFFF2F5F8))) {
         Row(Modifier.horizontalScroll(rememberScrollState())) {
-            TextButton(onBack) { Text("بازگشت") }
-                        TextButton({ settings = true }) { Text("تنظیمات") }
+            TextButton({ settings = true }) { Text("تنظیمات") }
             if (lesson != null) {
-                TextButton({ guide = true }) { Text("راهنمای درس") }
                 TextButton({
                     live = false
                     val checks = cab.assess(lesson)
@@ -255,10 +270,8 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             TextButton({ library = true }) { Text("📚 کتابخانهٔ قطعات") }
         }
         val paths = remember(cab) { cab.layout() }
-        val missing = paths.count { it == null }
-        Text(
-            if (wireFrom != null) "ترمینال ${wireFrom?.second}: ترمینال مقصد را لمس کنید"
-            else "اشغال ${cab.occupancy()}٪ ، تداخل ${cab.conflicts().size} ، بیرون ${cab.outside().size} ، سیم بدون مسیر داکت $missing",
+        if (wireFrom != null) Text(
+            "ترمینال ${wireFrom?.second}: ترمینال مقصد را لمس کنید",
             Modifier.padding(horizontal = 12.dp), fontSize = 13.sp,
         )
         if (live) Text(
@@ -271,7 +284,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                 IconButton({ buzz(); live = true; sel = null; picked = null; wireFrom = null }) { Icon(Icons.Filled.PlayArrow, "شروع", tint = if (live) Color(0xFFB9F6CA) else Color.White) }
                 IconButton({ buzz(); live = false; latched = emptySet() }) { Icon(Icons.Filled.Stop, "توقف", tint = if (live) Color.White else Color(0xFFFF8A80)) }
                 IconButton({ buzz(); latched = emptySet(); if (live) result = null }) { Icon(Icons.Filled.Refresh, "ریست", tint = Color.White) }
-                IconButton({ buzz(); tester = !tester; probeAt = if (tester) toMm(Offset(view.width / 2f, view.height / 2f)) else null; if (tester) live = true }) { Icon(Icons.Filled.FlashOn, "فازمتر", tint = if (tester) Color(0xFFFFEB3B) else Color.White) }
+                IconButton({ buzz(); tester = !tester; probeAt = if (tester) centreTip() else null; if (tester) live = true }) { Icon(Icons.Filled.FlashOn, "فازمتر", tint = if (tester) Color(0xFFFFEB3B) else Color.White) }
                 Text(if (live) "● شبیه‌سازی روشن" else "■ حالت طراحی و سیم‌کشی", color = Color.White, fontWeight = FontWeight.Bold)
             }
         }
@@ -293,7 +306,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     groups[cat.coerceIn(0, groups.size - 1)].second.forEach { k ->
                         Column(Modifier.width(84.dp).clickable {
                             if (k == Kind.PROBE) {
-                                tester = true; live = true; sel = null; library = false; probeAt = toMm(Offset(view.width / 2f, view.height / 2f))
+                                tester = true; live = true; sel = null; library = false; probeAt = centreTip()
                                 Toast.makeText(context, "سر فازمتر را روی ترمینال برق‌دار بگذارید (لمس ترمینال)", Toast.LENGTH_LONG).show()
                                 return@clickable
                             }
@@ -340,13 +353,14 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                         val down = awaitFirstDown()
                         if (live && tester) {
                             // the phase tester follows the finger anywhere on the screen
-                            probeAt = toMm(down.position)
+                            probeAt = tipFor(down.position)
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.changes.none { it.pressed }) break
-                                probeAt = toMm(e.changes.first().position)
+                                probeAt = tipFor(e.changes.first().position)
                                 e.changes.forEach { it.consume() }
                             }
+                            probeAt?.let { probe = pin(origin() + it * pxPerMm()) }
                             return@awaitEachGesture
                         }
                         val target = hit(down.position)
@@ -746,10 +760,12 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                                 ((l.a == near.first && l.at == near.second) || (l.b == near.first && l.bt == near.second)) && result?.wireLabels?.get("w$n")?.isNotEmpty() == true
                             }
                             withTransform({ translate(tip.x * u, tip.y * u) }) {
-                                val k = 110f * u / 1050f
-                                drawImage(pictures.getValue("tester"), dstOffset = IntOffset((-31 * k).toInt(), (-60 * k).toInt()), dstSize = IntSize((700 * k).toInt(), (1050 * k).toInt()))
-                                if (!hot) drawRoundRect(Color(0xCC7A5A3A), Offset(342 * k, 534 * k), Size(48 * k, 61 * k), CornerRadius(20f))
-                                else drawCircle(Color(0x66FF6D00), 160f, Offset(362 * k, 556 * k))
+                                val k = TESTER_H_MM * u / 730f
+                                drawImage(pictures.getValue("tester"), dstOffset = IntOffset((-2 * k).toInt(), (-8 * k).toInt()), dstSize = IntSize((498 * k).toInt(), (730 * k).toInt()))
+                                if (hot) {   // the neon lamp inside the handle lights up
+                                    drawCircle(Color(0x66FF6D00), 70 * k, Offset(272 * k, 408 * k))
+                                    drawCircle(Color(0xFFFF9800), 13 * k, Offset(272 * k, 408 * k))
+                                }
                             }
                         }
                         drawTeacherHighlights(cab, paths, teacherHighlights, highlightPulse.value, u)
@@ -780,7 +796,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                         controller = t, selectedPart = sel,
                         external = if (lesson != null) { lv: Int -> cab.hint(lesson, lv.coerceIn(1, 3)) } else null,
                         onSettings = { teacherSettings = true },
-                        modifier = Modifier.align(Alignment.BottomEnd),
+                        modifier = Modifier.align(Alignment.TopStart),
                     )
                 }
                 val item = cab.item(sel)
@@ -804,7 +820,10 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
         }
     }
     LaunchedEffect(level) { if (level > 0 && lesson != null) speak(cab.hint(lesson, level)) }
-    LaunchedEffect(guide) { if (guide && lesson != null) speak("سلام، به این پروژه خوش اومدی. ${lesson.problem} هدفمون اینه که ${lesson.goal} رو یاد بگیریم. وقتی آماده شدی، سیم‌کشی رو شروع کن و آخرش ارزیابی رو بزن.") }
+    // the teacher introduces the lesson: the goal first, then the parts needed for this circuit
+    LaunchedEffect(Unit) {
+        if (lesson != null) speak("سلام، به این پروژه خوش اومدی. ${lesson.problem} هدفمون اینه که ${lesson.goal} رو یاد بگیریم. برای این مدار این قطعات رو لازم داریم: ${lesson.parts}. وقتی آماده شدی سیم‌کشی رو شروع کن، من کنارتم؛ آخرش هم ارزیابی رو بزن.")
+    }
     if (level > 0 && lesson != null) AlertDialog(
         onDismissRequest = { level = 0 },
         confirmButton = { TextButton({ level = 0 }) { Text("خودم پیدا می‌کنم") } },
@@ -813,26 +832,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
         title = { Text("استاد: راهنمایی $level از ۳") },
         text = { Text(cab.hint(lesson, level)) },
     )
-    if (guide && lesson != null) {
-        var solution by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { guide = false },
-            confirmButton = { TextButton({ guide = false }) { Text("شروع کار") } },
-            dismissButton = { TextButton({ solution = !solution }) { Text(if (solution) "پنهان کردن راه‌حل" else "نمایش راه‌حل") } },
-            title = { Text(lesson.title) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("مسئله: ${lesson.problem}")
-                    Text("هدف: ${lesson.goal}")
-                    Text("قطعات: ${lesson.parts}")
-                    Text("برای سیم‌کشی دو ترمینال را پشت سر هم لمس کنید، سپس «ارزیابی» را بزنید.")
-                    if (solution) Text(lesson.steps, fontWeight = FontWeight.Bold)
-                }
-            },
-        )
-    }
     report?.let { checks ->
-        val passed = checks.count { it.passed }
         AlertDialog(
             onDismissRequest = { report = null },
             confirmButton = { TextButton({ report = null }) { Text("ادامه") } },
@@ -850,7 +850,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                     }) { Text("شروع دوباره") }
                 }
             },
-            title = { Text("گزارش عملکرد: $passed از ${checks.size}") },
+            title = { Text("نتیجهٔ ارزیابی") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     checks.forEach { Text((if (it.passed) "✅ " else "❌ ") + it.title) }

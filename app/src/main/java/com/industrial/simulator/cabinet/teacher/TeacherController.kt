@@ -22,6 +22,10 @@ data class TeacherUiState(
     val smartNote: String = "",
     /** A question was asked and the learner may type an answer. */
     val awaitingAnswer: Boolean = false,
+    /** Counts every shown sentence, so the screen can restart its speech animation even for equal text. */
+    val seq: Int = 0,
+    /** The two answer buttons ("yes, I know" / "no, explain") are offered under the last sentence. */
+    val options: Boolean = false,
 )
 
 /**
@@ -111,7 +115,8 @@ class TeacherController(
             HelpKind.STOP -> { speech.stop(); highlightController.clear() }
             HelpKind.MUTE -> { settings.update { it.copy(muted = true) }; inbox.trySend(In.Help(kind, selectedPart, external)) }
             HelpKind.UNMUTE -> { settings.update { it.copy(muted = false) }; inbox.trySend(In.Help(kind, selectedPart, external)) }
-            HelpKind.REPEAT -> { speech.repeatLast(); }
+            HelpKind.REPEAT -> { speech.repeatLast(); uiState.value = uiState.value.let { it.copy(seq = it.seq + 1, options = it.lastText.isNotBlank()) } }
+            HelpKind.KNOWN -> { uiState.value = uiState.value.copy(options = false); inbox.trySend(In.Help(kind, selectedPart, external)) }
             else -> inbox.trySend(In.Help(kind, selectedPart, external))
         }
     }
@@ -121,7 +126,7 @@ class TeacherController(
 
     /** Speak a text the screen already has (e.g. the lesson introduction) through the same single voice. */
     fun say(text: String, tone: Tone = Tone.FRIENDLY, priority: Priority = Priority.DIRECT) {
-        uiState.value = uiState.value.copy(lastText = text)
+        uiState.value = uiState.value.let { it.copy(lastText = text, seq = it.seq + 1, options = true) }
         speech.submit(text, tone, priority, direct = true)
     }
 
@@ -168,7 +173,7 @@ class TeacherController(
 
     private fun refreshDiagnoses() {
         val s = snap ?: return
-        val d = TeacherDiagnostic.analyze(s, observer.context)
+        val d = TeacherDiagnostic.analyze(s, observer.context, profileFor(s.lessonId))
         if (d.map { it.id } != uiState.value.diagnoses.map { it.id }) uiState.value = uiState.value.copy(diagnoses = d)
     }
 
@@ -208,7 +213,7 @@ class TeacherController(
     }
 
     private fun show(r: TeacherResponse) {
-        uiState.value = uiState.value.copy(lastText = r.text)
+        uiState.value = uiState.value.let { it.copy(lastText = r.text, seq = it.seq + 1, options = true) }
         if (r.highlights.isNotEmpty()) highlightController.show(r.highlights, r.diagnosis?.title)
     }
 

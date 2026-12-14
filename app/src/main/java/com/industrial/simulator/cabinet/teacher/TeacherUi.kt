@@ -2,6 +2,13 @@ package com.industrial.simulator.cabinet.teacher
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.graphics.TransformOrigin
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -160,12 +167,14 @@ private val QUICK = listOf(
     "یک مثال بزن" to HelpKind.EXAMPLE,
     "ساده‌تر توضیح بده" to HelpKind.SIMPLER,
     "توضیح تخصصی بده" to HelpKind.EXPERT,
-    "یک سؤال از من بپرس" to HelpKind.QUESTION,
+    "می‌دونی که ...؟" to HelpKind.QUESTION,
 )
 
 /**
- * The collapsible teacher panel. [selectedPart] is the part the learner currently selected (for
- * "what does this part do?"). [external] supplies the lesson's own troubleshooting hint, if any.
+ * The teacher: an avatar in the top-left corner. Only what he says is shown, in a speech rectangle that pops up with an
+ * animation and "types" the sentence while the avatar's mouth moves. Under every sentence two buttons are offered:
+ * "yes, I know" and "no, explain". Tapping the avatar opens the help menu. Nothing here can change the cabinet.
+ * Place it with Modifier.align(Alignment.TopStart).
  */
 @Composable
 fun TeacherPanel(
@@ -177,61 +186,78 @@ fun TeacherPanel(
 ) {
     val ui by controller.ui.collectAsState()
     val cfg by controller.settings.config.collectAsState()
-    var open by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
+    var bubble by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(0) }
     val state = if (cfg.muted) AvatarState.MUTED else ui.avatar
 
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Surface(
-            modifier = modifier.padding(8.dp).width(if (open) 270.dp else 64.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xF2FFFFFF),
-            tonalElevation = 6.dp,
-            shadowElevation = 6.dp,
-        ) {
-            if (!open) {
-                Box(Modifier.clickable { open = true }.padding(4.dp), contentAlignment = Alignment.Center) {
-                    TeacherAvatar(state, ui.speaking, 52.dp)
-                }
-            } else Column(Modifier.padding(8.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TeacherAvatar(state, ui.speaking, 40.dp)
-                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                        Text("استاد مدارآزما", fontSize = 13.sp)
-                        Text(if (cfg.muted) AvatarState.MUTED.fa else state.fa, fontSize = 11.sp, color = avatarColor(state))
+    // every new sentence: the rectangle appears, the text is typed, and it fades away if nobody touches it
+    LaunchedEffect(ui.seq) {
+        val text = ui.lastText
+        if (text.isBlank()) return@LaunchedEffect
+        bubble = true; shown = 0
+        for (i in 1..text.length) { shown = i; delay(26) }
+        delay(25000)
+        bubble = false
+    }
+
+    Column(modifier.padding(8.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Surface(
+                shape = CircleShape, color = Color(0xF2FFFFFF), shadowElevation = 6.dp,
+                modifier = Modifier.clickable {
+                    menu = !menu
+                    if (ui.lastText.isNotBlank()) { bubble = true; shown = ui.lastText.length }
+                },
+            ) { Box(Modifier.padding(3.dp)) { TeacherAvatar(state, ui.speaking, 54.dp) } }
+            AnimatedVisibility(
+                visible = bubble && ui.lastText.isNotBlank(),
+                enter = fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.7f, transformOrigin = TransformOrigin(0f, 0f)),
+                exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f, transformOrigin = TransformOrigin(0f, 0f)),
+            ) {
+                val pulse = rememberInfiniteTransition(label = "bubble")
+                val glow by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "glow")
+                Surface(
+                    modifier = Modifier.padding(start = 8.dp).width(250.dp),
+                    shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
+                    color = Color(0xF7FFFFFF), shadowElevation = 6.dp,
+                    border = androidx.compose.foundation.BorderStroke(if (ui.speaking) 2.dp else 1.dp, avatarColor(state).copy(alpha = if (ui.speaking) glow else 0.5f)),
+                ) {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Column(Modifier.padding(10.dp)) {
+                            val full = ui.lastText
+                            Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState())) {
+                                Text(full.take(shown.coerceAtMost(full.length)), fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Start)
+                            }
+                            ui.voiceNotice?.let { Text(it, fontSize = 10.sp, color = Color(0xFFB26A00)) }
+                            if (ui.options && shown >= full.length) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button({ controller.request(HelpKind.KNOWN); bubble = false }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text("آره می‌دونم", fontSize = 12.sp) }
+                                TextButton({ controller.request(HelpKind.EXPLAIN, selectedPart, external) }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text("نه، توضیح بده", fontSize = 12.sp) }
+                            }
+                        }
                     }
-                    IconButton({ controller.stopSpeaking() }, Modifier.size(36.dp)) { Icon(Icons.Filled.Stop, "توقف گفتار", tint = if (ui.speaking) Color(0xFFD32F2F) else Color.Gray) }
-                    IconButton({ controller.request(HelpKind.REPEAT) }, Modifier.size(36.dp)) { Icon(Icons.Filled.Replay, "تکرار توضیح") }
-                    IconButton({ open = false }, Modifier.size(36.dp)) { Icon(Icons.Filled.ExpandLess, "جمع کردن") }
                 }
-                if (ui.lastText.isNotBlank()) {
-                    Text(
-                        ui.lastText, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF1F5F9)).padding(8.dp),
-                    )
-                }
-                ui.voiceNotice?.let { Text(it, fontSize = 10.sp, color = Color(0xFFB26A00), modifier = Modifier.padding(bottom = 2.dp)) }
-                if (ui.awaitingAnswer) {
-                    var typed by remember { mutableStateOf("") }
-                    OutlinedTextField(
-                        typed, { typed = it }, Modifier.fillMaxWidth(),
-                        label = { Text("پاسخ تو (تایپ کن)", fontSize = 11.sp) },
-                        textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp), maxLines = 3,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button({ if (typed.isNotBlank()) { controller.answer(typed); typed = "" } }, Modifier.weight(1f), enabled = typed.isNotBlank()) { Text("ثبت پاسخ", fontSize = 12.sp) }
-                        TextButton({ controller.request(HelpKind.GUIDE) }) { Text("جواب را بگو", fontSize = 12.sp) }
+            }
+        }
+        if (menu) CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            Surface(Modifier.padding(top = 6.dp).width(310.dp), shape = RoundedCornerShape(14.dp), color = Color(0xF2FFFFFF), shadowElevation = 6.dp) {
+                Column(Modifier.padding(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (cfg.muted) AvatarState.MUTED.fa else state.fa, fontSize = 11.sp, color = avatarColor(state), modifier = Modifier.padding(horizontal = 6.dp))
+                        IconButton({ controller.stopSpeaking(); bubble = false }, Modifier.size(34.dp)) { Icon(Icons.Filled.Stop, "توقف گفتار", tint = if (ui.speaking) Color(0xFFD32F2F) else Color.Gray) }
+                        IconButton({ controller.request(HelpKind.REPEAT) }, Modifier.size(34.dp)) { Icon(Icons.Filled.Replay, "تکرار توضیح") }
+                        IconButton({ details = true }, Modifier.size(34.dp), enabled = ui.diagnoses.isNotEmpty()) { Icon(Icons.Filled.Info, "جزئیات خطا") }
+                        IconButton({ controller.request(if (cfg.muted) HelpKind.UNMUTE else HelpKind.MUTE) }, Modifier.size(34.dp)) {
+                            Icon(if (cfg.muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, "سکوت")
+                        }
+                        IconButton(onSettings, Modifier.size(34.dp)) { Icon(Icons.Filled.Settings, "تنظیمات استاد") }
+                        IconButton({ menu = false }, Modifier.size(34.dp)) { Icon(Icons.Filled.ExpandLess, "جمع کردن") }
                     }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ details = true }, Modifier.size(36.dp), enabled = ui.diagnoses.isNotEmpty()) { Icon(Icons.Filled.Info, "جزئیات خطا") }
-                    IconButton({ controller.request(if (cfg.muted) HelpKind.UNMUTE else HelpKind.MUTE) }, Modifier.size(36.dp)) {
-                        Icon(if (cfg.muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, "سکوت")
-                    }
-                    IconButton(onSettings, Modifier.size(36.dp)) { Icon(Icons.Filled.Settings, "تنظیمات استاد") }
-                    QUICK.forEach { (label, kind) ->
-                        AssistChip(onClick = { controller.request(kind, selectedPart, external) }, label = { Text(label, fontSize = 11.sp) })
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        QUICK.forEach { (label, kind) ->
+                            AssistChip(onClick = { controller.request(kind, selectedPart, external) }, label = { Text(label, fontSize = 11.sp) })
+                        }
                     }
                 }
             }
