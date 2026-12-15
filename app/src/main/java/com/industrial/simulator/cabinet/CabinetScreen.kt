@@ -840,7 +840,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
             val steps = listOf(
                 "سلام، به این پروژه خوش اومدی.",
                 "${lesson.problem} هدفمون اینه که ${lesson.goal} رو یاد بگیریم.",
-                "برای این مدار این قطعات رو لازم داریم: ${lesson.parts.entries.joinToString("، ") { (k, v) -> if (v.size > 1) "$k ${v.size} عدد" else k }}. وقتی آماده شدی سیم‌کشی رو شروع کن، من کنارتم.",
+                "برای این مدار این قطعات رو لازم داریم: ${lesson.parts}. وقتی آماده شدی سیم‌کشی رو شروع کن، من کنارتم.",
             )
             steps.forEachIndexed { n, t -> speak(t); if (n < steps.lastIndex) delay(teacherReadMs(t) + 600) }
         }
