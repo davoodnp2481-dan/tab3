@@ -76,6 +76,7 @@ import com.industrial.simulator.cabinet.teacher.TeacherController
 import com.industrial.simulator.cabinet.teacher.TeacherPanel
 import com.industrial.simulator.cabinet.teacher.TeacherSettingsDialog
 import com.industrial.simulator.cabinet.teacher.CircuitSnapshot
+import com.industrial.simulator.cabinet.teacher.teacherReadMs
 import com.industrial.simulator.cabinet.teacher.ActiveHighlight
 import com.industrial.simulator.cabinet.teacher.drawTeacherHighlights
 import com.industrial.simulator.cabinet.teacher.rememberHighlightPulse
@@ -88,7 +89,10 @@ import com.industrial.simulator.simulation.SimResult
 import com.industrial.simulator.simulation.SimulationEngine
 
 /** Phase tester picture: 730 px tall = [TESTER_H_MM] mm; blade tip at picture px (2, 8), red end cap at (443, 681). */
-private const val TESTER_H_MM = 110f
+private const val TESTER_H_MM = 140f
+private val LIVE_PHASES = setOf("L", "L1", "L2", "L3")
+/** The tester lamp lights only on a phase conductor, never on neutral or earth. */
+private fun carriesPhase(labels: Set<String>?) = labels?.any { it in LIVE_PHASES } == true
 private val TESTER_TIP_OFFSET_MM = Offset(-(443f - 2f) * TESTER_H_MM / 730f, -(681f - 8f) * TESTER_H_MM / 730f)
 
 @Composable
@@ -180,7 +184,7 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
         val p = probe
         val hot = p != null && cab.allWires().indices.any { n ->
             val l = cab.allWires()[n]
-            ((l.a == p.first && l.at == p.second) || (l.b == p.first && l.bt == p.second)) && result?.wireLabels?.get("w$n")?.isNotEmpty() == true
+            ((l.a == p.first && l.at == p.second) || (l.b == p.first && l.bt == p.second)) && carriesPhase(result?.wireLabels?.get("w$n"))
         }
         teacher?.onProbe(p?.first, p?.second, hot)
     }
@@ -236,7 +240,8 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     // The phase tester is held by its END (red cap) under the finger; the blade tip, which touches the terminal, sits up-left of the finger
     // so the finger never covers the terminal. Wherever the finger touches, the end jumps to that place.
     fun tipFor(finger: Offset): Offset {
-        val px = finger + TESTER_TIP_OFFSET_MM * pxPerMm()
+        // the end cap sits a little above the finger, so the finger never rests on the tool
+        val px = finger + TESTER_TIP_OFFSET_MM * pxPerMm() + Offset(0f, -18f * context.resources.displayMetrics.density)
         return toMm(Offset(px.x.coerceIn(0f, view.width.toFloat()), px.y.coerceIn(0f, view.height.toFloat())))
     }
     fun centreTip() = tipFor(Offset(view.width / 2f, view.height / 2f))
@@ -357,7 +362,13 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                             while (true) {
                                 val e = awaitPointerEvent()
                                 if (e.changes.none { it.pressed }) break
-                                probeAt = tipFor(e.changes.first().position)
+                                if (e.changes.count { it.pressed } > 1) {
+                                    // two fingers: zoom and pan the board as usual; the tester stays where it is on the board
+                                    val c = e.calculateCentroid(useCurrent = false)
+                                    val before = toMm(c)
+                                    zoom = (zoom * e.calculateZoom()).coerceIn(0.5f, 8f)
+                                    pan += c - (origin() + before * pxPerMm()) + e.calculatePan()
+                                } else probeAt = tipFor(e.changes.first().position)
                                 e.changes.forEach { it.consume() }
                             }
                             probeAt?.let { probe = pin(origin() + it * pxPerMm()) }
@@ -757,14 +768,16 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
                             val links = cab.allWires()
                             val hot = near != null && links.indices.any { n ->
                                 val l = links[n]
-                                ((l.a == near.first && l.at == near.second) || (l.b == near.first && l.bt == near.second)) && result?.wireLabels?.get("w$n")?.isNotEmpty() == true
+                                ((l.a == near.first && l.at == near.second) || (l.b == near.first && l.bt == near.second)) && carriesPhase(result?.wireLabels?.get("w$n"))
                             }
                             withTransform({ translate(tip.x * u, tip.y * u) }) {
                                 val k = TESTER_H_MM * u / 730f
                                 drawImage(pictures.getValue("tester"), dstOffset = IntOffset((-2 * k).toInt(), (-8 * k).toInt()), dstSize = IntSize((498 * k).toInt(), (730 * k).toInt()))
-                                if (hot) {   // the neon lamp inside the handle lights up
-                                    drawCircle(Color(0x66FF6D00), 70 * k, Offset(272 * k, 408 * k))
-                                    drawCircle(Color(0xFFFF9800), 13 * k, Offset(272 * k, 408 * k))
+                                if (hot) {   // the neon lamp inside the handle lights up brightly
+                                    val c = Offset(272 * k, 408 * k)
+                                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color(0xCCFFE082), Color(0x88FF9800), Color(0x00FF6D00)), c, 190 * k), 190 * k, c)
+                                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(Color.White, Color(0xFFFFD54F), Color(0x00FF9800)), c, 60 * k), 60 * k, c)
+                                    drawCircle(Color(0xAAFF1744), 55 * k, Offset(443 * k, 681 * k))
                                 }
                             }
                         }
@@ -822,7 +835,15 @@ fun CabinetScreen(lesson: Lesson? = null, bench: Boolean = false, onBack: () -> 
     LaunchedEffect(level) { if (level > 0 && lesson != null) speak(cab.hint(lesson, level)) }
     // the teacher introduces the lesson: the goal first, then the parts needed for this circuit
     LaunchedEffect(Unit) {
-        if (lesson != null) speak("سلام، به این پروژه خوش اومدی. ${lesson.problem} هدفمون اینه که ${lesson.goal} رو یاد بگیریم. برای این مدار این قطعات رو لازم داریم: ${lesson.parts}. وقتی آماده شدی سیم‌کشی رو شروع کن، من کنارتم؛ آخرش هم ارزیابی رو بزن.")
+        if (lesson != null) {
+            // three separate messages: welcome, then the goal, then the parts needed for this circuit
+            val steps = listOf(
+                "سلام، به این پروژه خوش اومدی.",
+                "${lesson.problem} هدفمون اینه که ${lesson.goal} رو یاد بگیریم.",
+                "برای این مدار این قطعات رو لازم داریم: ${lesson.parts.entries.joinToString("، ") { (k, v) -> if (v.size > 1) "$k ${v.size} عدد" else k }}. وقتی آماده شدی سیم‌کشی رو شروع کن، من کنارتم.",
+            )
+            steps.forEachIndexed { n, t -> speak(t); if (n < steps.lastIndex) delay(teacherReadMs(t) + 600) }
+        }
     }
     if (level > 0 && lesson != null) AlertDialog(
         onDismissRequest = { level = 0 },

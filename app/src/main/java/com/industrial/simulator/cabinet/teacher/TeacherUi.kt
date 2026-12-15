@@ -159,6 +159,23 @@ fun TeacherAvatar(state: AvatarState, speaking: Boolean, size: androidx.compose.
     }
 }
 
+/** Splits a message into pages of about two lines (at most [maxChars] characters), preferring sentence ends. */
+internal fun teacherPages(text: String, maxChars: Int = 64): List<String> {
+    val words = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val pages = ArrayList<String>(); val cur = StringBuilder()
+    for (w in words) {
+        if (cur.isNotEmpty() && cur.length + 1 + w.length > maxChars) { pages += cur.toString(); cur.clear() }
+        if (cur.isNotEmpty()) cur.append(' ')
+        cur.append(w)
+        if (cur.length >= 30 && (w.endsWith(".") || w.endsWith("؟") || w.endsWith("!") || w.endsWith("؛"))) { pages += cur.toString(); cur.clear() }
+    }
+    if (cur.isNotEmpty()) pages += cur.toString()
+    return pages
+}
+internal fun teacherHoldMs(page: String) = 1800L + 30L * page.length
+/** Time a message needs to be typed and read, page by page (the last page is not counted as held). */
+internal fun teacherReadMs(text: String): Long = teacherPages(text).let { ps -> ps.sumOf { it.length * 26L } + ps.dropLast(1).sumOf { teacherHoldMs(it) } + 1500L }
+
 private val QUICK = listOf(
     "راهنمایی کن" to HelpKind.GUIDE,
     "علت خطا چیست؟" to HelpKind.CAUSE,
@@ -190,51 +207,55 @@ fun TeacherPanel(
     var details by remember { mutableStateOf(false) }
     var bubble by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf(0) }
+    var pageText by remember { mutableStateOf("") }
+    var reshow by remember { mutableStateOf(0) }
     val state = if (cfg.muted) AvatarState.MUTED else ui.avatar
 
-    // every new sentence: the rectangle appears, the text is typed, and it fades away if nobody touches it
-    LaunchedEffect(ui.seq) {
-        val text = ui.lastText
-        if (text.isBlank()) return@LaunchedEffect
-        bubble = true; shown = 0
-        for (i in 1..text.length) { shown = i; delay(26) }
-        delay(25000)
+    // every new message: the rectangle appears and shows it in pages of at most two lines; older pages are replaced by newer ones
+    LaunchedEffect(ui.seq, reshow) {
+        val pages = teacherPages(ui.lastText)
+        if (pages.isEmpty()) return@LaunchedEffect
+        bubble = true
+        pages.forEachIndexed { i, page ->
+            pageText = page; shown = 0
+            for (c in 1..page.length) { shown = c; delay(26) }
+            if (i < pages.lastIndex) delay(teacherHoldMs(page))
+        }
+        delay(20000)
         bubble = false
     }
 
     Column(modifier.padding(8.dp)) {
         Row(verticalAlignment = Alignment.Top) {
-            Surface(
-                shape = CircleShape, color = Color(0xF2FFFFFF), shadowElevation = 6.dp,
-                modifier = Modifier.clickable {
-                    menu = !menu
-                    if (ui.lastText.isNotBlank()) { bubble = true; shown = ui.lastText.length }
-                },
-            ) { Box(Modifier.padding(3.dp)) { TeacherAvatar(state, ui.speaking, 54.dp) } }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    shape = CircleShape, color = Color(0xF2FFFFFF), shadowElevation = 6.dp,
+                    modifier = Modifier.clickable {
+                        menu = !menu
+                        if (ui.lastText.isNotBlank() && !bubble) reshow++
+                    },
+                ) { Box(Modifier.padding(3.dp)) { TeacherAvatar(state, ui.speaking, 54.dp) } }
+                // small button under the teacher: removes the speech text
+                if (bubble) Surface(Modifier.padding(top = 4.dp).size(26.dp).clickable { bubble = false }, shape = CircleShape, color = Color(0xE6FFFFFF), shadowElevation = 3.dp) {
+                    Icon(Icons.Filled.Close, "پاک کردن متن", Modifier.padding(5.dp), tint = Color(0xFF616161))
+                }
+            }
             AnimatedVisibility(
-                visible = bubble && ui.lastText.isNotBlank(),
+                visible = bubble && pageText.isNotBlank(),
                 enter = fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.7f, transformOrigin = TransformOrigin(0f, 0f)),
                 exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f, transformOrigin = TransformOrigin(0f, 0f)),
             ) {
                 val pulse = rememberInfiniteTransition(label = "bubble")
                 val glow by pulse.animateFloat(0.35f, 1f, infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "glow")
                 Surface(
-                    modifier = Modifier.padding(start = 8.dp).width(250.dp),
+                    modifier = Modifier.padding(start = 8.dp).width(260.dp),
                     shape = RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp),
                     color = Color(0xF7FFFFFF), shadowElevation = 6.dp,
                     border = androidx.compose.foundation.BorderStroke(if (ui.speaking) 2.dp else 1.dp, avatarColor(state).copy(alpha = if (ui.speaking) glow else 0.5f)),
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Column(Modifier.padding(10.dp)) {
-                            val full = ui.lastText
-                            Column(Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState())) {
-                                Text(full.take(shown.coerceAtMost(full.length)), fontSize = 13.sp, lineHeight = 20.sp, textAlign = TextAlign.Start)
-                            }
-                            ui.voiceNotice?.let { Text(it, fontSize = 10.sp, color = Color(0xFFB26A00)) }
-                            if (ui.options && shown >= full.length) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button({ controller.request(HelpKind.KNOWN); bubble = false }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text("آره می‌دونم", fontSize = 12.sp) }
-                                TextButton({ controller.request(HelpKind.EXPLAIN, selectedPart, external) }, Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)) { Text("نه، توضیح بده", fontSize = 12.sp) }
-                            }
+                            Text(pageText.take(shown.coerceAtMost(pageText.length)), fontSize = 13.sp, lineHeight = 20.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = TextAlign.Start)
                         }
                     }
                 }
